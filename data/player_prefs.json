@@ -5,7 +5,12 @@
     "player2": "Mostafa"
   },
   "Mostafa": {
-    "difficulty": "casual",
+    "difficulty": "professional",
+    "rounds": 4,
+    "player2": "Omar"
+  },
+  "Raneen": {
+    "difficulty": "professional",
     "rounds": 6,
     "player2": "Omar"
   }
