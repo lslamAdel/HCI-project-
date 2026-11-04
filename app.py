@@ -1,5 +1,5 @@
 """Skribble - couch co-op drawing & guessing game (website stage).
-Run:  python app.py   ->  http://127.0.0.1:5000
+Run:  python app.py (or .venv\Scripts\python.exe app.py on Windows)   ->  http://127.0.0.1:5000
 """
 import base64
 import json
@@ -7,12 +7,26 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, render_template, session, redirect, url_for, request, flash, send_file, abort, jsonify
+from flask import (
+    Flask,
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    stream_with_context,
+    url_for,
+)
 from bluetooth_scanner import scanner
 from game_words import pick_words, answer_options
 from markupsafe import Markup
 import word_icons
 import players
+from services.gesture_service import gesture_service
 
 app = Flask(__name__)
 # {{ word_icon("Piano") }} in a template draws that word's line icon
@@ -103,6 +117,28 @@ def dev_simulate():
         abort(400)
     scanner.toggle_simulated(player["bt_address"])
     return jsonify({"ok": True})
+
+@app.route("/api/gestures/start", methods=["POST"])
+def start_gesture_control():
+    try:
+        return jsonify(gesture_service.start())
+    except (FileNotFoundError, ImportError, RuntimeError, ValueError) as exc:
+        return jsonify({"running": False, "error": str(exc)}), 503
+
+@app.route("/api/gestures/state")
+def gesture_control_state():
+    return jsonify(gesture_service.snapshot())
+
+@app.route("/api/gestures/stop", methods=["POST"])
+def stop_gesture_control():
+    return jsonify(gesture_service.stop())
+
+@app.route("/api/gestures/video")
+def gesture_control_video():
+    return Response(
+        stream_with_context(gesture_service.video_stream()),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+    )
 
 @app.route("/how-to-play")
 def how_to_play():

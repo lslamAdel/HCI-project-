@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme_pro.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gestures.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}{{ ' theme-pro' if pro_theme }}">
@@ -38,7 +39,12 @@
 
   {% block content %}{% endblock %}
 </div>
+<div class="gesture-status" id="gesture-dock-status" role="status" aria-live="polite">
+  Starting gesture recognition…
+</div>
+<div class="gesture-pointer" id="gesture-pointer" aria-hidden="true" hidden></div>
 <script src="{{ url_for('static', filename='js/modals.js') }}"></script>
+<script src="{{ url_for('static', filename='js/site_gestures.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

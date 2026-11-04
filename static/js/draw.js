@@ -1,5 +1,5 @@
 // Drawing page: canvas, tools, undo/clear, countdown timer, submit.
-// Mouse/touch work now. Hand tracking plugs in through window.drawing (bottom of file).
+// Mouse/touch and the shared browser gesture controller use the same drawing hooks.
 (function () {
   const cfg = JSON.parse(document.getElementById("draw-config").textContent);
   const wrap = document.getElementById("canvas-wrap");
@@ -60,6 +60,22 @@
     ctx.restore();
   }
 
+  function drawSegment(s, from, to) {
+    const st = strokeStyle(s);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.save();
+    ctx.globalAlpha = st.alpha;
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = st.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(from[0] * w, from[1] * h);
+    ctx.lineTo(to[0] * w, to[1] * h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function redraw() {
     ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
     strokes.forEach(drawStroke);
@@ -89,14 +105,15 @@
     if (!canDraw()) return;
     current = { color, size, tool, points: [pt] };
     wrap.classList.add("is-drawing");
-    redraw(); refreshButtons();
+    drawStroke(current);
+    refreshButtons();
   }
   function extendStroke(pt) {
     if (!current) return;
     const prev = current.points[current.points.length - 1];
     if (Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 0.002) return;   // skip tiny jitters
     current.points.push(pt);
-    redraw();
+    drawSegment(current, prev, pt);
   }
   function endStroke() {
     wrap.classList.remove("is-drawing");
@@ -237,13 +254,13 @@
     setTimeout(() => submit("timeout"), 1500);
   }
 
-  // The shared pause menu (pause button / fist gesture) also stops the clock.
+  // The shared pause menu (pause button / Giza gesture) also stops the clock.
   if (window.game) {
     game.on("pause", () => { endStroke(); timer.hold("menu"); });
     game.on("resume", () => timer.release("menu"));
   }
 
-  // ---------------- hand-tracking hooks for the socket code ----------------
+  // ---------------- hand-tracking hooks for the shared gesture controller ----------------
   const cursor = document.getElementById("hand-cursor");
   const camStatus = document.querySelectorAll("#cam-status");
   function setCamStatus(state, label) {
@@ -257,6 +274,22 @@
 
   window.drawing = {
     // x, y: 0-1 position over the canvas. pinching: true while thumb + index touch.
+    handState(gesture) {
+      endStroke();
+      cursor.hidden = true;
+      if (gesture === "lost") {
+        setCamStatus("lost", "No hand detected · Raise your hand");
+        if (window.handStatus) handStatus.set("lost");
+        return;
+      }
+      const labels = {
+        open_palm: "Hand detected · Open palm",
+        pinch: "Hand detected · Pinching",
+        giza: "Hand detected · Giza",
+      };
+      setCamStatus("hand", labels[gesture] || "Hand detected · Hold a gesture steady");
+      if (window.handStatus) handStatus.set("hand");
+    },
     handMove(x, y, pinching) {
       cursor.hidden = false;
       cursor.style.left = `${x * 100}%`;
@@ -273,10 +306,6 @@
       cursor.hidden = true;
       setCamStatus("lost", "No hand detected · Raise your hand");
       if (window.handStatus) handStatus.set("lost");
-    },
-    // Show the webcam stream from the Python side, e.g. setCamFeed("/video_feed")
-    setCamFeed(url) {
-      document.querySelectorAll("#cam-feed").forEach((img) => { img.src = url; img.hidden = false; });
     },
     undo,
     clear: () => clearBtn.click(),

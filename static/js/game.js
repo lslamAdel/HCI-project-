@@ -26,7 +26,7 @@
   };
 
   // Hand-tracking status in the bottom-left corner.
-  // The socket code can call: handStatus.set("hand") / ("lost") / ("mouse")
+  // The gesture controller can call: handStatus.set("hand") / ("lost") / ("mouse")
   const pill = document.getElementById("hand-status");
   const labels = { hand: "Hand detected", lost: "No hand detected", mouse: "Mouse mode" };
   window.handStatus = {
