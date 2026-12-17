@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Save your face - Skribble{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">{% endblock %}
+
+{% block content %}
+<main class="container">
+  <section class="enroll-card" id="enroll" data-player="{{ player }}">
+    <h1>Save your face, {{ player }}</h1>
+    <p>Look straight at the camera, <strong>alone in the picture</strong>. We take 5 quick photos and keep only a
+       numeric fingerprint of your face on this laptop. You can delete it any time.</p>
+
+    <img class="cam-feed enroll-feed" alt="Your camera" hidden>
+    <div class="enroll-track" aria-hidden="true"><i id="enroll-bar"></i></div>
+    <p class="enroll-status" id="enroll-status" role="status" aria-live="polite">Starting...</p>
+
+    <div class="enroll-actions">
+      <button class="btn btn-primary gesture-target" id="enroll-start" type="button" disabled>Save my face</button>
+      <button class="btn btn-outline gesture-target" id="enroll-forget" type="button">Delete my saved face</button>
+      <a class="btn btn-outline gesture-target" id="enroll-done" href="{{ next }}" hidden>Continue</a>
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/face_enroll.js') }}"></script>{% endblock %}

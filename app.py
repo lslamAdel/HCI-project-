@@ -28,6 +28,7 @@ import word_icons
 import players
 from services.gesture_service import gesture_service
 from services import gaze_store
+from services.face_service import face_service
 import csv
 import io
 
@@ -96,6 +97,47 @@ def login_bluetooth():
     flash(f"Welcome back, {player['name']}! Signed in with your phone.")
     return redirect(next_url or url_for("home"))
 
+# ---- Face ID (Lab 6) ---------------------------------------------------------
+# The camera loop recognises faces in its own thread. The browser only ASKS to sign in;
+# this server checks who the camera sees right now, so nobody can pretend to be someone else.
+@app.route("/login/face", methods=["POST"])
+def login_face():
+    next_url = safe_next(request.form.get("next", ""))
+    name = face_service.snapshot().get("identity")
+    player = players.by_name(name) if name else None
+    if not player:
+        flash("We couldn't recognise your face. Look at the camera and try again.")
+        return redirect(url_for("login", next=next_url) if next_url else url_for("login"))
+    session["username"] = player["name"]
+    session["player_id"] = player["id"]
+    flash(f"Welcome back, {player['name']}! Signed in with your face.")
+    return redirect(next_url or url_for("home"))
+
+@app.route("/face/enroll")
+def face_enroll():
+    """Page where a signed-in player saves their face (Face ID needs this once)."""
+    if not session.get("username"):
+        flash("Sign in first (phone), then save your face for next time.")
+        return redirect(url_for("login", next=url_for("face_enroll")))
+    return render_template("face_enroll.html", player=session["username"],
+                           next=safe_next(request.args.get("next", "")) or url_for("home"))
+
+@app.route("/api/face/enroll", methods=["POST"])
+def face_enroll_start():
+    player = session.get("username")      # you can only save YOUR OWN face
+    if not player:
+        return jsonify({"error": "Sign in first."}), 401
+    if not face_service.start_enroll(player):
+        return jsonify({"error": "Already saving a face. Wait a moment."}), 409
+    return jsonify({"ok": True})
+
+@app.route("/api/face/forget", methods=["POST"])
+def face_forget():
+    player = session.get("username")
+    if not player:
+        return jsonify({"error": "Sign in first."}), 401
+    return jsonify({"removed": face_service.forget(player)})
+
 @app.route("/api/bluetooth/nearby")
 def api_nearby():
     """Polled by the login and setup pages every few seconds."""
@@ -146,7 +188,7 @@ def gesture_control_video():
 # ---- Gaze tracking (Phase IV) -----------------------------------------------
 # The camera loop (gesture_service) also runs GazeTracking; the browser reads the
 # eye position from /api/gestures/state. Here: calibration, recording, heatmap.
-NO_GAZE_RECORDING = {"calibrate", "heatmap", "static"}
+NO_GAZE_RECORDING = {"calibrate", "heatmap", "static", "face_enroll"}
 
 def active_player():
     """Whose eyes are we tracking? The drawer while drawing, the guesser while guessing."""
@@ -349,6 +391,7 @@ def choose_word():
     g["word"] = word
     g["drawing_done"] = False
     g.pop("draw_started", None)
+    g.pop("extra_seconds", None)
     g.setdefault("used", []).append(word)
     g["choices"] = None              # next round gets fresh words
     session["game"] = g
@@ -376,7 +419,7 @@ def draw():
     if not g.get("draw_started"):
         g["draw_started"] = time.time()
         session["game"] = g
-    remaining = max(5, int(g["seconds"] - (time.time() - g["draw_started"])))
+    remaining = max(5, int(g["seconds"] + g.get("extra_seconds", 0) - (time.time() - g["draw_started"])))
 
     pro = g["difficulty"] == "professional"
     drawer, guesser = roles(g)
@@ -387,6 +430,20 @@ def draw():
         default_color=0 if pro else 5,
         **game_context(g, drawer),
     )
+
+EXTRA_SECONDS = 15
+
+@app.route("/api/game/extra-time", methods=["POST"])
+def extra_time():
+    """Adaptive interface: a drawer who looks upset can ask for a little more time (once per round)."""
+    g = session.get("game")
+    if not g or not g.get("draw_started") or g.get("drawing_done"):
+        abort(400)
+    if g.get("extra_seconds"):
+        return jsonify({"added": 0})
+    g["extra_seconds"] = EXTRA_SECONDS      # only this round; the next round starts normally
+    session["game"] = g
+    return jsonify({"added": EXTRA_SECONDS})
 
 @app.route("/game/draw", methods=["POST"])
 def submit_drawing():
