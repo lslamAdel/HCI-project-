@@ -25,3 +25,39 @@ appears on the drawing page only.
 
 Mouse and touch controls remain available. If the browser disconnects, the
 camera service stops after a short idle timeout.
+
+## Eye tracking (Phase IV)
+
+Gaze tracking uses [GazeTracking](https://github.com/antoinelame/GazeTracking) (MIT licence).
+It shares the webcam with hand tracking: `services/gesture_service.py` hands every
+frame to `services/gaze_service.py`, which runs in its own thread so the hand pointer
+stays smooth. The eye position is sent to the browser inside `/api/gestures/state`.
+
+**Setup (once per laptop):** clone GazeTracking next to this project and install it
+into this project's `.venv`:
+
+```powershell
+cd C:\Projects
+git clone https://github.com/antoinelame/GazeTracking.git
+cd HCI-project-
+.\.venv\Scripts\activate
+pip install -e ..\GazeTracking
+```
+
+**Using it**
+
+- **Calibrate:** Game Setup → "Eye tracking: … calibrate", or click the 👁 chip at the
+  bottom of any screen. Each player follows a dot to 5 spots (about 10 s).
+- **Heatmap:** `http://127.0.0.1:5000/heatmap` (also linked from the results screen).
+  "Download CSV" exports seconds-per-area for every visit, for the experiments / ANOVA.
+- **Keys:** `G` shows/hides the gaze dot. `Shift+G` makes the mouse act as your eyes
+  (testing without a camera).
+
+**Adaptive interface** (`static/js/gaze_adapt.js`)
+
+1. Look away while drawing → the game pauses so no time is lost. Elsewhere → a reminder banner.
+2. Keep checking the gesture guide → it grows and starts big next round (novice).
+   Never look at it → it folds away to give the canvas room (expert).
+3. Under 10 s left and you haven't looked at the timer → the timer grows and says "hurry!".
+4. Guessing: staring at the drawing but never at the answers → the answers pulse.
+5. The word card / answer you're looking at gets a soft highlight, so a pinch confirms it.

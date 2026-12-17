@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Gaze Heatmap - Skribble{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/heatmap.css') }}">{% endblock %}
+{% block header_deco %}{% endblock %}
+
+{% block content %}
+<main class="container hm">
+  <div class="hm-head">
+    <div>
+      <p class="hm-eyebrow">Eye tracking · Phase IV</p>
+      <h1>Gaze Heatmap</h1>
+      <p class="hm-sub">Where players looked on each screen. Red = looked at the most.</p>
+    </div>
+    <div class="hm-filters">
+      <label>Screen
+        <select id="hm-page">
+          {% set names = {"game": "Word choosing", "draw": "Drawing", "guess": "Guessing", "setup": "Game setup",
+                          "home": "Home", "game_over": "Results", "login": "Sign in", "how_to_play": "How to play"} %}
+          {% for p in pages %}<option value="{{ p }}" {{ 'selected' if p == 'draw' }}>{{ names.get(p, p) }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Player
+        <select id="hm-player">
+          <option value="">Everyone</option>
+          {% for p in people %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+  </div>
+
+  {% if not pages %}
+  <section class="hm-empty">
+    <p><strong>No gaze data yet.</strong> Play a round with the camera on (or press <kbd>Shift</kbd>+<kbd>G</kbd> to test with the mouse), then come back.</p>
+  </section>
+  {% else %}
+  <div class="hm-layout">
+    <section class="hm-stage-card">
+      <div class="hm-stage" id="hm-stage">
+        <canvas id="hm-canvas"></canvas>
+      </div>
+      <p class="hm-note" id="hm-note"></p>
+    </section>
+
+    <aside class="hm-side">
+      <h2>Time looking at each area</h2>
+      <table class="hm-table">
+        <thead><tr><th>Area</th><th>Seconds</th><th>Share</th></tr></thead>
+        <tbody id="hm-zones"></tbody>
+      </table>
+      <div class="hm-actions">
+        <a class="btn btn-primary btn-sm" href="{{ url_for('gaze_export') }}">Download CSV (for ANOVA)</a>
+        <form method="post" action="{{ url_for('gaze_clear') }}"
+              data-confirm="Delete all gaze data?" data-confirm-text="Every recorded gaze sample and the heatmaps will be removed. Download the CSV first if you need it."
+              data-confirm-ok="Delete Everything" data-confirm-cancel="Keep It">
+          <button class="btn btn-outline btn-sm" type="submit">Clear data</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/heatmap.js') }}"></script>{% endblock %}

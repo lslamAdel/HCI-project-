@@ -27,6 +27,9 @@ from markupsafe import Markup
 import word_icons
 import players
 from services.gesture_service import gesture_service
+from services import gaze_store
+import csv
+import io
 
 app = Flask(__name__)
 # {{ word_icon("Piano") }} in a template draws that word's line icon
@@ -139,6 +142,96 @@ def gesture_control_video():
         stream_with_context(gesture_service.video_stream()),
         mimetype="multipart/x-mixed-replace; boundary=frame",
     )
+
+# ---- Gaze tracking (Phase IV) -----------------------------------------------
+# The camera loop (gesture_service) also runs GazeTracking; the browser reads the
+# eye position from /api/gestures/state. Here: calibration, recording, heatmap.
+NO_GAZE_RECORDING = {"calibrate", "heatmap", "static"}
+
+def active_player():
+    """Whose eyes are we tracking? The drawer while drawing, the guesser while guessing."""
+    g = session.get("game") or {}
+    if g and request.endpoint in ("game", "draw"):
+        return roles(g)[0]
+    if g and request.endpoint == "guess":
+        return roles(g)[1]
+    return session.get("username") or "guest"
+
+@app.context_processor
+def gaze_context():
+    if request.endpoint is None:
+        return {}
+    player = active_player()
+    mapping, calibrated = gaze_store.get_mapping(player)
+    g = session.get("game") or {}
+    return {"gaze_config": {
+        "page": request.endpoint,
+        "player": player,
+        "condition": g.get("difficulty", ""),
+        "mapping": mapping,
+        "calibrated": calibrated,
+        "record": request.endpoint not in NO_GAZE_RECORDING,
+        "margin": gaze_store.TARGET_MARGIN,
+        "debug": app.debug,
+    }}
+
+# {% if gaze_calibrated("Farah") %} in templates
+app.jinja_env.globals["gaze_calibrated"] = lambda name: gaze_store.get_mapping(name)[1]
+
+@app.route("/gaze/calibrate")
+def calibrate():
+    player = request.args.get("player") or session.get("username") or "guest"
+    return render_template("calibrate.html", cal_player=player,
+                           next=safe_next(request.args.get("next", "")) or url_for("home"))
+
+@app.route("/api/gaze/calibration", methods=["POST"])
+def save_gaze_calibration():
+    data = request.get_json(silent=True) or {}
+    player, points = data.get("player"), data.get("points") or {}
+    if not player or not all(k in points for k in ("tl", "tr", "br", "bl")):
+        return jsonify({"error": "Calibration needs all four corners."}), 400
+    try:
+        mapping = gaze_store.save_calibration(player, points)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"ok": True, "mapping": mapping})
+
+@app.route("/api/gaze/samples", methods=["POST"])
+def gaze_samples():
+    data = request.get_json(silent=True, force=True) or {}
+    samples = data.get("samples") or []
+    if not samples:
+        return jsonify({"saved": 0})
+    saved = gaze_store.add_samples(
+        visit=str(data.get("visit", ""))[:40], player=str(data.get("player", "guest"))[:40],
+        page=str(data.get("page", ""))[:40], condition=str(data.get("condition", ""))[:20],
+        samples=samples[:2000], layout=data.get("layout"), size=data.get("size"))
+    return jsonify({"saved": saved})
+
+@app.route("/heatmap")
+def heatmap():
+    pages, people = gaze_store.filters()
+    return render_template("heatmap.html", pages=pages, people=people)
+
+@app.route("/api/gaze/heatmap")
+def gaze_heatmap_data():
+    return jsonify(gaze_store.heatmap(request.args.get("page", ""), request.args.get("player") or None))
+
+@app.route("/api/gaze/export.csv")
+def gaze_export():
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["visit", "player", "page", "condition", "zone", "seconds_looking", "start", "end"])
+    writer.writerows(gaze_store.export_rows())
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=gaze_experiment.csv"})
+
+@app.route("/api/gaze/clear", methods=["POST"])
+def gaze_clear():
+    gaze_store.clear()
+    flash("Gaze data cleared.")
+    return redirect(url_for("heatmap"))
+
 
 @app.route("/how-to-play")
 def how_to_play():

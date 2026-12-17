@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 data/accounts.json
 data/drawings/
+# gaze data stays on each laptop (export the CSV for the report)
+data/gaze.db
+data/gaze_calibration.json

@@ -6,7 +6,7 @@
 
 {# Hand-tracking camera card (side panel in Casual, inside the canvas in Professional) #}
 {% macro cam_card() %}
-<div class="cam-card">
+<div class="cam-card" data-gaze-zone="camera" data-gaze-label="Camera">
   <p class="cam-title">Hand tracking cam</p>
   <div class="cam-view">
     <img class="cam-feed" id="cam-feed" alt="" hidden>
@@ -19,7 +19,7 @@
 {% endmacro %}
 
 {% macro guide_card() %}
-<div class="guide-card">
+<div class="guide-card" data-gaze-zone="guide" data-gaze-label="Gesture guide">
   <p class="guide-title">Gesture Guide</p>
   <div class="guide-item"><span class="guide-emoji">🤌</span><span><strong>Draw</strong>Pinch your thumb and index finger to draw.</span></div>
   <div class="guide-item"><span class="guide-emoji">✋</span><span><strong>Move</strong>Open your palm to move the cursor.</span></div>
@@ -29,7 +29,7 @@
 
 {% block game_content %}
 <main class="container draw-page">
-  <div class="timer" id="timer" role="timer" aria-live="off">
+  <div class="timer" id="timer" role="timer" aria-live="off" data-gaze-zone="timer" data-gaze-label="Timer">
     <span class="timer-row">{{ di.stopwatch() }}<span id="timer-text">{{ '%02d:%02d' % (remaining // 60, remaining % 60) }}</span></span>
     <small>Time left</small>
   </div>
@@ -40,7 +40,7 @@
   </div>
 
   <div class="draw-layout">
-    <div class="canvas-wrap" id="canvas-wrap">
+    <div class="canvas-wrap" id="canvas-wrap" data-gaze-zone="canvas" data-gaze-label="Canvas">
       <canvas id="canvas" aria-label="Drawing canvas for the word {{ word }}"></canvas>
       <p class="canvas-hint" id="canvas-hint">{{ i.hand() }}Pinch and move to draw · or click and drag with the mouse</p>
       <div class="hand-cursor" id="hand-cursor" hidden><i></i><span class="pinch-pill">{{ si.check() }}Pinch detected</span></div>
@@ -55,7 +55,7 @@
     </aside>
     {% endif %}
 
-    <div class="toolbar">
+    <div class="toolbar" data-gaze-zone="toolbar" data-gaze-label="Toolbar">
       <div class="tool-group">
         <span class="tool-label">Color</span>
         <div class="swatches">
@@ -93,7 +93,7 @@
     </div>
 
     {% if not pro %}
-    <div class="finish-cell">
+    <div class="finish-cell" data-gaze-zone="finish" data-gaze-label="Finish">
       <button class="btn btn-primary finish-btn gesture-target" id="finish-btn" type="button">Finish drawing</button>
     </div>
     {% endif %}
