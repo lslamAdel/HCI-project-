@@ -154,6 +154,7 @@
       if (!response.ok) throw new Error("Could not read gesture state.");
       const state = await response.json();
       window.gaze?.update(state.gaze);   // eye tracking rides along with the hand state
+      window.face?.update(state.face);   // so do Face ID and the facial expression
       processState(state);
     } catch (error) {
       setStatus(`Gesture control error: ${error.message}`);

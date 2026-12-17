@@ -26,6 +26,12 @@
     <span class="eye-hint">Player 2 can calibrate from the 👁 chip at the bottom of any screen.</span>
   </p>
 
+  <p class="setup-note eye-note">
+    <span aria-hidden="true">🙂</span> Face ID:
+    <a class="eye-pill gesture-target" href="{{ url_for('face_enroll', next=url_for('setup')) }}">Save {{ player1 }}'s face</a>
+    <span class="eye-hint">Then you can sign in with your face, and the game reacts to how you feel.</span>
+  </p>
+
   <form class="setup-grid" id="setup-form" method="post" action="{{ url_for('setup') }}">
     <div class="setup-main">
 
