@@ -44,12 +44,14 @@ def test_model_and_flask_endpoints() -> None:
 
 
 def test_detects_each_class_on_validation_images() -> None:
-    """Real inference on validation images covering pen (0), pencil (1), eraser (2)."""
+    """At least 60% of close-up validation photos of each class are detected through the API.
+
+    LVIS images are left out: they show tiny, distant objects, while players hold tools up to the camera.
+    """
     skribble_app.app.config["TESTING"] = True
     client = skribble_app.app.test_client()
     val_img_dir = ROOT / "datasets" / "stationery" / "images" / "val"
     val_lbl_dir = ROOT / "datasets" / "stationery" / "labels" / "val"
-    detected_classes: set[str] = set()
 
     if not val_img_dir.exists():
         pytest.skip("datasets/stationery is missing; run `python scripts/build_dataset.py` first")
@@ -58,28 +60,25 @@ def test_detects_each_class_on_validation_images() -> None:
         candidates = []
         for lbl_file in sorted(val_lbl_dir.glob("*.txt")):
             lines = [ln for ln in lbl_file.read_text().splitlines() if ln.strip()]
-            if lines and all(int(ln.split()[0]) == cls_id for ln in lines):
-                img_file = val_img_dir / f"{lbl_file.stem}.jpg"
-                if img_file.exists():
-                    candidates.append(img_file)
-        for img_file in candidates[:12]:
-            raw = img_file.read_bytes()
+            only_this_class = lines and all(int(ln.split()[0]) == cls_id for ln in lines)
+            if only_this_class and not lbl_file.stem.startswith("lvis_"):
+                candidates.append(val_img_dir / f"{lbl_file.stem}.jpg")
+        assert candidates, f"No close-up validation images of a {expected_name}"
+
+        hits = 0
+        for img_file in candidates:
             resp = client.post(
                 "/api/yolo/detect",
-                data={"image": (io.BytesIO(raw), img_file.name), "annotate": "true"},
+                data={"image": (io.BytesIO(img_file.read_bytes()), img_file.name), "annotate": "true"},
                 content_type="multipart/form-data",
             )
             assert resp.status_code == 200
             res = resp.get_json()
             assert res["ok"] is True
-            if any(d["label"] == expected_name for d in res["detections"]):
-                detected_classes.add(expected_name)
-                assert res["annotated_image"].startswith("data:image/jpeg;base64,")
-                break
+            assert res["annotated_image"].startswith("data:image/jpeg;base64,")
+            hits += any(d["label"] == expected_name for d in res["detections"])
 
-    assert detected_classes == {"pen", "pencil", "eraser"}, (
-        f"Expected validation hits for all 3 classes, got: {detected_classes}"
-    )
+        assert hits / len(candidates) >= 0.6, f"{expected_name}: only {hits} of {len(candidates)} detected"
 
 
 def test_draw_page_renders_yolo_ui() -> None:

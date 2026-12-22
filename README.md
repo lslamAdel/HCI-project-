@@ -29,7 +29,11 @@ python detect_tools.py --source path/to/desk.jpg --save annotated.jpg --no-show
 
 ## Fine-Tuning on Your Own Pens, Pencils, and Erasers
 
-A pre-trained closed-set `YOLO26n` checkpoint (`models/stationery_yolo26.pt`) is already bundled in `models/`.
+Two fine-tuned checkpoints are bundled in `models/`:
+
+- `stationery_yolo26.pt`: YOLO26-Small, used by the game (0.47 mAP50 on the validation set)
+- `stationery_yolo26n.pt`: YOLO26-Nano, about twice as fast on CPU and slightly less accurate (0.46 mAP50). To use it on a slow laptop, set `YOLO26_WEIGHTS=models/stationery_yolo26n.pt`.
+
 If you want to rebuild the open-source dataset or add samples of your own specific stationery:
 
 ```bash
@@ -39,8 +43,8 @@ python scripts/build_dataset.py
 # 2. (Optional) Capture 15-20 webcam boxes of your own pen, pencil, and eraser
 python scripts/collect_custom_samples.py
 
-# 3. Fine-tune yolo26n.pt (or yolo26s.pt) — saves to models/stationery_yolo26.pt
-python scripts/train_yolo26.py --model yolo26n.pt --epochs 20 --imgsz 480
-# Or fine-tune the larger YOLO26-Small model:
-python scripts/train_yolo26.py --model yolo26s.pt --epochs 25 --imgsz 512
+# 3. Fine-tune (uses an NVIDIA GPU if there is one); saves to models/stationery_yolo26.pt
+python scripts/train_yolo26.py --model yolo26s.pt --freeze 0 --epochs 60 --imgsz 512 --patience 60
+# Or the faster YOLO26-Nano model:
+python scripts/train_yolo26.py --model yolo26n.pt --freeze 0 --epochs 40 --imgsz 416 --patience 40
 ```
