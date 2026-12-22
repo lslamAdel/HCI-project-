@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ player.name }}'s Dashboard - Skribble{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/player_dashboard.css') }}">{% endblock %}
+
+{% block content %}
+<main class="container player-dashboard">
+  <header class="dashboard-heading">
+    <div>
+      <p class="dashboard-eyebrow">PLAYER DASHBOARD</p>
+      <h1>{{ player.name }}'s game history</h1>
+      <p>Every completed game and how you did against your opponents.</p>
+    </div>
+    <a class="btn btn-outline gesture-target" href="{{ url_for('home') }}">Back home</a>
+  </header>
+
+  <section class="dashboard-stats" aria-label="Your game statistics">
+    <article><span>Games played</span><strong>{{ stats.games_played }}</strong></article>
+    <article><span>Wins</span><strong>{{ stats.wins }}</strong></article>
+    <article><span>Losses</span><strong>{{ stats.losses }}</strong></article>
+    <article><span>Draws</span><strong>{{ stats.draws }}</strong></article>
+  </section>
+
+  <section class="dashboard-history">
+    <h2>Recent games</h2>
+    {% if stats.history %}
+    <div class="history-table-wrap">
+      <table>
+        <thead><tr><th>Opponent</th><th>Result</th><th>Score</th><th>Played</th><th>Rounds</th></tr></thead>
+        <tbody>
+          {% for game in stats.history %}
+          <tr>
+            <td>{{ game.opponent }}</td>
+            <td><span class="result result-{{ game.outcome }}">{{ game.outcome|capitalize }}</span></td>
+            <td>{{ game.score }}–{{ game.opponent_score }}</td>
+            <td>{{ game.played_at[:10] }}</td>
+            <td>{{ game.rounds }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-history">No completed games yet. Play a game and your results will appear here.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

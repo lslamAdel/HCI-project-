@@ -47,8 +47,11 @@
     if (!f.running || !f.ready) {
       setChip("off", f.error ? "Face off" : "Face loading...", f.error || "The first start downloads a small model.");
       setMood(null);
-    } else if (!f.face || !f.mood) {
+    } else if (!f.face) {
       setChip("lost", "No face seen");
+      setMood(null);
+    } else if (!f.mood) {
+      setChip("on", "Face detected", f.emotion_error || "");
       setMood(null);
     } else {
       setChip("on", LABEL[f.mood] || f.mood);

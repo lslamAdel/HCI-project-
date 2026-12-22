@@ -1,0 +1,46 @@
+{% extends "admin/base.html" %}
+{% block title %}Game settings{% endblock %}
+{% block page_title %}Game settings{% endblock %}
+{% block content %}
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">UPDATE</p><h2>Round counts</h2></div></div>
+  <form class="admin-form admin-inline-form" method="post" action="{{ url_for('admin_settings') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Available counts, separated by commas<input name="round_options" value="{{ config.game.round_options|join(', ') }}" required></label>
+    <button class="admin-primary" type="submit">Save round counts</button>
+  </form>
+</section>
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">READ / UPDATE / DELETE</p><h2>Difficulty presets</h2></div></div>
+  <div class="admin-record-list">
+    {% for key, difficulty in config.game.difficulties.items() %}
+    <article class="admin-setting-row">
+      <form class="admin-form admin-setting-form" method="post" action="{{ url_for('admin_update_difficulty', difficulty=key) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div><span class="admin-count">{{ key }}</span></div>
+        <label>Name<input name="name" value="{{ difficulty.name }}" maxlength="40" required></label>
+        <label>Seconds<input name="seconds" type="number" min="15" max="300" value="{{ difficulty.seconds }}" required></label>
+        <label>Description<input name="description" value="{{ difficulty.description }}" maxlength="200"></label>
+        <button class="admin-secondary" type="submit">Save</button>
+      </form>
+      <form method="post" action="{{ url_for('admin_delete_difficulty', difficulty=key) }}" onsubmit="return confirm('Delete this difficulty and its word bank?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="admin-danger" type="submit" {{ 'disabled' if config.game.difficulties|length <= 1 }}>Delete</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">CREATE</p><h2>Add a difficulty</h2></div></div>
+  <form class="admin-form admin-form-grid" method="post" action="{{ url_for('admin_create_difficulty') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>ID<input name="key" pattern="[a-z0-9][a-z0-9_-]{1,29}" placeholder="expert" required></label>
+    <label>Name<input name="name" maxlength="40" required></label>
+    <label>Seconds per round<input name="seconds" type="number" min="15" max="300" value="60" required></label>
+    <label>Description<input name="description" maxlength="200"></label>
+    <label class="span-all">Initial words (comma-separated, at least 6)<textarea name="words" rows="3" required></textarea></label>
+    <button class="admin-primary" type="submit">Create difficulty</button>
+  </form>
+</section>
+{% endblock %}

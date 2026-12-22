@@ -22,9 +22,14 @@ appears on the drawing page only.
   and move to draw.
 - **Giza** (fist with thumb and pinkie pointing outward) pauses an active game.
   Open your palm to resume.
+- The same pointer and pinch navigation work in the admin console.
 
 Mouse and touch controls remain available. If the browser disconnects, the
 camera service stops after a short idle timeout.
+
+Signed-in players can open **My dashboard** from the welcome menu to see their
+completed games, opponents, scores, wins, losses, and draws. Match history is
+stored locally in `data/player_stats.json`.
 
 ## Eye tracking (Phase IV)
 

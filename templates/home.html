@@ -7,6 +7,10 @@
     <details class="user-menu">
       <summary class="welcome-pill gesture-target"><span class="avatar"></span>Welcome, {{ username }}<span class="caret" aria-hidden="true"></span></summary>
       <div class="user-menu-panel">
+        <a class="user-menu-item gesture-target" href="{{ url_for('player_dashboard') }}">My dashboard</a>
+        {% if is_admin %}
+        <a class="user-menu-item gesture-target" href="{{ url_for('admin_dashboard') }}">Admin console</a>
+        {% endif %}
         <form method="post" action="{{ url_for('logout') }}"
               data-confirm="Log out?"
               data-confirm-eyebrow="Leaving so soon?"
@@ -19,6 +23,9 @@
     </details>
   {% else %}
     <a class="btn btn-outline btn-sm gesture-target" href="{{ url_for('login') }}">{{ i.user() }}Log In</a>
+  {% endif %}
+  {% if not is_admin %}
+  <a class="btn btn-outline btn-sm gesture-target" href="{{ url_for('admin_login') }}">Admin</a>
   {% endif %}
   <a class="icon-btn gesture-target" href="{{ url_for('settings') }}" aria-label="Settings">{{ i.gear() }}</a>
 {% endblock %}

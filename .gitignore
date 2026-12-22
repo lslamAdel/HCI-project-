@@ -8,4 +8,7 @@ data/gaze.db
 data/gaze_calibration.json
 # faces stay on each laptop (privacy)
 data/faces.json
+data/admin_config.json
+data/session_secret.key
+data/player_stats.json
 .venv-face/

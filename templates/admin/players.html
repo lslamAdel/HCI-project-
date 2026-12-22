@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% block title %}Players{% endblock %}
+{% block page_title %}Player profiles{% endblock %}
+{% block content %}
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">CREATE</p><h2>Add a player</h2></div></div>
+  <form class="admin-form admin-form-grid" method="post" action="{{ url_for('admin_players') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Name<input name="name" maxlength="40" required></label>
+    <label>Bluetooth address<input name="bt_address" placeholder="AA:BB:CC:DD:EE:FF" required></label>
+    <label>Player color<select name="tone">{% for tone in tones %}<option value="{{ tone }}">{{ tone|title }}</option>{% endfor %}</select></label>
+    <button class="admin-primary" type="submit">Add player</button>
+  </form>
+</section>
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">READ / UPDATE / DELETE</p><h2>Current players</h2></div><span class="admin-count">{{ players|length }} profiles</span></div>
+  <div class="admin-record-list">
+    {% for player in players %}
+    <article class="admin-record">
+      <form class="admin-form admin-record-form" method="post" action="{{ url_for('admin_update_player', player_id=player.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="admin-avatar tone-{{ player.tone }}">{{ player.name[0]|upper }}</span>
+        <label>Name<input name="name" value="{{ player.name }}" maxlength="40" required {{ 'readonly' if player.id == 'mostafa' }}></label>
+        <label>Bluetooth address<input name="bt_address" value="{{ player.bt_address }}" required></label>
+        <label>Color<select name="tone">{% for tone in tones %}<option value="{{ tone }}" {{ 'selected' if tone == player.tone }}>{{ tone|title }}</option>{% endfor %}</select></label>
+        <button class="admin-secondary" type="submit">Save</button>
+      </form>
+      <form method="post" action="{{ url_for('admin_delete_player', player_id=player.id) }}" onsubmit="return confirm('Delete {{ player.name }} and their saved player data?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="admin-danger" type="submit" {{ 'disabled' if player.id == 'mostafa' }} aria-label="Delete {{ player.name }}">Delete</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="admin-note">Mostafa is the protected primary admin profile. Its name and profile cannot be deleted or renamed.</p>
+</section>
+{% endblock %}

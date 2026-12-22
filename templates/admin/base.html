@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Admin Console{% endblock %} - Skribble</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gestures.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body class="admin-body">
+  <div class="admin-shell">
+    <aside class="admin-sidebar">
+      <a class="admin-brand" href="{{ url_for('admin_dashboard') }}"><span class="brand-mark">S</span><span>Skribble<span class="brand-sub">ADMIN CONSOLE</span></span></a>
+      <div class="admin-verified"><span class="verified-dot"></span><span>Face ID verified<br><strong>{{ admin_name }}</strong></span></div>
+      <nav class="admin-nav" aria-label="Admin navigation">
+        <a class="{{ 'active' if active == 'dashboard' }}" href="{{ url_for('admin_dashboard') }}">Overview</a>
+        <a class="{{ 'active' if active == 'players' }}" href="{{ url_for('admin_players') }}">Players</a>
+        <a class="{{ 'active' if active == 'words' }}" href="{{ url_for('admin_words') }}">Word bank</a>
+        <a class="{{ 'active' if active == 'settings' }}" href="{{ url_for('admin_settings') }}">Game settings</a>
+      </nav>
+      <div class="admin-sidebar-bottom">
+        <a class="admin-nav-link" href="{{ url_for('home') }}">Back to player site</a>
+        <form method="post" action="{{ url_for('admin_logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="admin-nav-link" type="submit">Sign out</button>
+        </form>
+      </div>
+    </aside>
+    <main class="admin-main">
+      <header class="admin-topbar">
+        <div><span class="admin-kicker">WORKSPACE / {{ active|upper }}</span><h1>{% block page_title %}Admin Console{% endblock %}</h1></div>
+        <span class="admin-user">{{ admin_name }} <span class="verified-dot"></span></span>
+      </header>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="admin-flashes" role="status" aria-live="polite">
+        {% for category, message in messages %}<p class="admin-flash {{ category }}">{{ message }}</p>{% endfor %}
+      </div>
+      {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+<div class="gesture-status" id="gesture-dock-status" role="status" aria-live="polite">
+  Starting gesture recognition…
+</div>
+<div class="gesture-pointer" id="gesture-pointer" aria-hidden="true" hidden></div>
+<script src="{{ url_for('static', filename='js/site_gestures.js') }}"></script>
+</body>
+</html>

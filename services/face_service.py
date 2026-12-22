@@ -56,12 +56,16 @@ class RealBackend:
         os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
         import cv2
         import face_recognition
-        from deepface import DeepFace
-        self.cv2, self.fr, self.DeepFace = cv2, face_recognition, DeepFace
-        # warm up so the first real reading is fast (this also downloads the model once)
-        import numpy as np
-        self.DeepFace.analyze(np.zeros((128, 128, 3), dtype="uint8"), actions=["emotion"],
-                              enforce_detection=False, detector_backend="opencv", silent=True)
+        try:
+            from deepface import DeepFace
+        except ImportError as exc:
+            self.DeepFace = None
+            self.emotion_error = str(exc)
+            logger.warning("Facial mood analysis is unavailable: %s", exc)
+        else:
+            self.DeepFace = DeepFace
+            self.emotion_error = None
+        self.cv2, self.fr = cv2, face_recognition
 
     def encodings(self, frame):
         """Face encodings (128 numbers each) of every face in a BGR frame."""
@@ -75,6 +79,8 @@ class RealBackend:
 
     def emotion(self, frame):
         """(dominant_emotion, found_face) for the biggest face, or (None, False)."""
+        if self.DeepFace is None:
+            return None, False
         result = self.DeepFace.analyze(frame, actions=["emotion"], enforce_detection=False,
                                        detector_backend="opencv", silent=True)
         result = result[0] if isinstance(result, list) else result
@@ -100,6 +106,7 @@ class FaceService:
         self._enroll_result = None
         self._state = {
             "available": True, "error": None, "ready": False,
+            "emotion_available": False, "emotion_error": None,
             "face": False, "identity": None, "mood": None, "updated": 0.0,
         }
 
@@ -152,7 +159,11 @@ class FaceService:
                 self._state.update(available=False, error=f"Face recognition failed to start: {exc}")
             return
         with self._lock:
-            self._state["ready"] = True
+            self._state.update(
+                ready=True,
+                emotion_available=getattr(backend, "DeepFace", True) is not None,
+                emotion_error=getattr(backend, "emotion_error", None),
+            )
 
         last_mood = last_id = 0.0
         while True:
@@ -170,7 +181,7 @@ class FaceService:
                 if now - last_mood >= EMOTION_EVERY:
                     last_mood = now
                     self._mood_step(backend, frame)
-                elif now - last_id >= IDENTITY_EVERY and self._known:
+                elif now - last_id >= IDENTITY_EVERY:
                     last_id = now
                     self._identity_step(backend, frame)
                 else:
@@ -179,16 +190,17 @@ class FaceService:
                 logger.warning("Face frame failed: %s", exc)
 
     def _mood_step(self, backend, frame):
+        if getattr(backend, "DeepFace", True) is None:
+            return
         emotion, found = backend.emotion(frame)
         with self._lock:
             if not found:
                 self._moods.clear()
-                self._state.update(face=False, mood=None)
+                self._state["mood"] = None
                 return
             self._moods.append(MOODS.get(emotion, "neutral"))
             mood, votes = Counter(self._moods).most_common(1)[0]
-            self._state.update(face=True, updated=time.time(),
-                               mood=mood if votes >= min(2, len(self._moods)) else self._state["mood"])
+            self._state["mood"] = mood if votes >= min(2, len(self._moods)) else self._state["mood"]
 
     def _identity_step(self, backend, frame):
         encodings = backend.encodings(frame)
@@ -205,7 +217,14 @@ class FaceService:
         with self._lock:
             self._ids.append(name)
             stable = (len(self._ids) == IDENTITY_VOTES and len(set(self._ids)) == 1)
-            self._state["identity"] = name if stable else None
+            self._state.update(
+                face=bool(encodings),
+                identity=name if stable else None,
+            )
+            if encodings:
+                self._state["updated"] = time.time()
+            else:
+                self._state["mood"] = None
 
     def _enroll_step(self, backend, frame, now):
         with self._lock:

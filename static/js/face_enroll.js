@@ -3,6 +3,7 @@
   const root = document.getElementById("enroll");
   if (!root) return;
   const player = root.dataset.player;
+  const csrfHeaders = { "X-CSRF-Token": root.dataset.csrfToken };
   const startBtn = document.getElementById("enroll-start");
   const forgetBtn = document.getElementById("enroll-forget");
   const status = document.getElementById("enroll-status");
@@ -14,14 +15,14 @@
 
   startBtn.addEventListener("click", async () => {
     startBtn.disabled = true;
-    const res = await fetch("/api/face/enroll", { method: "POST" });
+    const res = await fetch("/api/face/enroll", { method: "POST", headers: csrfHeaders });
     if (!res.ok) { say((await res.json()).error || "Could not start.", "error"); startBtn.disabled = false; return; }
     started = true;
     say("Look at the camera and hold still...", "wait");
   });
 
   forgetBtn.addEventListener("click", async () => {
-    await fetch("/api/face/forget", { method: "POST" });
+    await fetch("/api/face/forget", { method: "POST", headers: csrfHeaders });
     say("Your saved face was deleted.", "");
     done.hidden = true;
   });

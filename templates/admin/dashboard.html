@@ -1,0 +1,21 @@
+{% extends "admin/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block page_title %}Admin overview{% endblock %}
+{% block content %}
+<section class="admin-intro">
+  <p>Manage the player experience from one place. Changes are saved locally and used by new games.</p>
+</section>
+<section class="admin-metrics" aria-label="Workspace totals">
+  <article class="admin-metric"><span>PLAYER PROFILES</span><strong>{{ player_count }}</strong><a href="{{ url_for('admin_players') }}">Manage players →</a></article>
+  <article class="admin-metric"><span>WORDS</span><strong>{{ word_count }}</strong><a href="{{ url_for('admin_words') }}">Manage word bank →</a></article>
+  <article class="admin-metric"><span>DIFFICULTIES</span><strong>{{ difficulty_count }}</strong><a href="{{ url_for('admin_settings') }}">Manage settings →</a></article>
+</section>
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">QUICK ACTIONS</p><h2>Improve the next game</h2></div></div>
+  <div class="admin-quick-links">
+    <a href="{{ url_for('admin_players') }}"><strong>Player profiles</strong><span>Add, edit, or remove players and their colors or Bluetooth IDs.</span></a>
+    <a href="{{ url_for('admin_words') }}"><strong>Word bank</strong><span>Keep each difficulty stocked with words players can draw.</span></a>
+    <a href="{{ url_for('admin_settings') }}"><strong>Game settings</strong><span>Adjust round time, round counts, and difficulty presets.</span></a>
+  </div>
+</section>
+{% endblock %}

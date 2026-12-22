@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% block title %}Word bank{% endblock %}
+{% block page_title %}Word bank{% endblock %}
+{% block content %}
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">CREATE</p><h2>Add a word</h2></div></div>
+  <form class="admin-form admin-form-grid" method="post" action="{{ url_for('admin_words') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Difficulty<select name="difficulty">{% for key, difficulty in config.game.difficulties.items() %}<option value="{{ key }}">{{ difficulty.name }}</option>{% endfor %}</select></label>
+    <label>Word<input name="word" maxlength="40" required></label>
+    <button class="admin-primary" type="submit">Add word</button>
+  </form>
+</section>
+{% for key, difficulty in config.game.difficulties.items() %}
+<section class="admin-panel">
+  <div class="admin-panel-heading"><div><p class="admin-kicker">{{ difficulty.name|upper }}</p><h2>{{ config.words.get(key, [])|length }} words</h2></div><span class="admin-count">At least 6 required</span></div>
+  <div class="admin-word-list">
+    {% for word in config.words.get(key, []) %}
+    <article class="admin-word-row">
+      <form class="admin-form admin-word-edit" method="post" action="{{ url_for('admin_update_word', difficulty=key) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="old_word" value="{{ word }}">
+        <label class="sr-only" for="word-{{ key }}-{{ loop.index }}">Edit {{ word }}</label>
+        <input id="word-{{ key }}-{{ loop.index }}" name="word" value="{{ word }}" maxlength="40" required>
+        <button class="admin-secondary" type="submit">Save</button>
+      </form>
+      <form method="post" action="{{ url_for('admin_delete_word', difficulty=key) }}" onsubmit="return confirm('Delete {{ word }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="word" value="{{ word }}">
+        <button class="admin-danger" type="submit" {{ 'disabled' if config.words.get(key, [])|length <= 6 }}>Delete</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}
