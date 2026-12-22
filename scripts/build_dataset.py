@@ -10,6 +10,7 @@ Combines human-annotated bounding boxes from:
   2. Ehsaanalinagyal/stationery_dataset_Eraser_scale_pencil (close-up pencils & erasers + sharpener/ruler hard negatives)
   3. LVIS v1 train & val on COCO 2017 images (in-the-wild pens, pencils, erasers + verified person/desk background negatives)
   4. Open Images V7 validation & test subsets (Eraser /m/02fh7f and Pen /m/0k1tl)
+  5. Train split only: Open Images V7 train pens/erasers + the remaining LVIS train pens/pencils/erasers
 """
 from __future__ import annotations
 
@@ -218,7 +219,8 @@ def collect_lvis_samples(
 
     def _dl(iid: int) -> tuple[int, Path | None]:
         im = imgs_by_id[iid]
-        url = im["coco_url"]
+        # Same official COCO bucket over HTTPS (the hostname itself has no valid certificate)
+        url = im["coco_url"].replace("http://images.cocodataset.org/", "https://s3.amazonaws.com/images.cocodataset.org/")
         dest = lvis_img_dir / f"{iid:012d}.jpg"
         ok = download_url(url, dest)
         return iid, (dest if ok else None)
@@ -284,6 +286,87 @@ def collect_openimages_samples(max_pens: int = 45) -> list[tuple[str, Path, list
                     samples.append((f"oi_{split}_{img_id}", path, lines))
 
     return samples
+
+
+def load_openimages_train_rows() -> list[str]:
+    """Stream the 2 GB Open Images train box CSV, keeping (and caching) only pen/eraser rows."""
+    cache = CACHE_DIR / "openimages" / "train_pen_eraser.csv"
+    if not cache.exists():
+        print("[Open Images] Scanning the train annotations (about 2 GB, a few minutes) ...")
+        url = "https://storage.googleapis.com/openimages/v6/oidv6-train-annotations-bbox.csv"
+        req = urllib.request.Request(url, headers={"User-Agent": "Skribble-YOLO26-DatasetBuilder/1.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            rows = [ln for ln in resp if b",/m/02fh7f," in ln or b",/m/0k1tl," in ln]
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(b"".join(rows))
+    return cache.read_text(encoding="utf-8").splitlines()
+
+
+def collect_openimages_train(max_pens: int = 500) -> list[tuple[str, Path, list[str]]]:
+    """Clean pen/eraser photos from Open Images train (no group boxes, inside views, or tiny objects)."""
+    boxes_by_img: dict[str, list[tuple[int, float, float, float, float]]] = {}
+    rejected: set[str] = set()
+    for line in load_openimages_train_rows():
+        parts = line.split(",")
+        x1, x2, y1, y2 = (float(v) for v in parts[4:8])
+        is_group, is_inside = parts[10] == "1", parts[12] == "1"
+        if is_group or is_inside or (x2 - x1) * (y2 - y1) < 0.008:
+            rejected.add(parts[0])
+            continue
+        cls_id = 2 if parts[2] == "/m/02fh7f" else 0
+        boxes_by_img.setdefault(parts[0], []).append((cls_id, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1))
+
+    clean = sorted(k for k in boxes_by_img if k not in rejected)
+    erasers = [k for k in clean if any(b[0] == 2 for b in boxes_by_img[k])]
+    pens = [k for k in clean if all(b[0] == 0 for b in boxes_by_img[k])]
+    random.Random(RANDOM_SEED).shuffle(pens)
+
+    def _dl(img_id: str) -> tuple[str, Path | None]:
+        dest = CACHE_DIR / "openimages" / "train" / f"{img_id}.jpg"
+        ok = download_url(f"https://s3.amazonaws.com/open-images-dataset/train/{img_id}.jpg", dest)
+        return img_id, (dest if ok else None)
+
+    samples = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=24) as pool:
+        for img_id, path in pool.map(_dl, erasers + pens[:max_pens]):
+            if path is not None:
+                lines = [f"{c} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}" for c, cx, cy, w, h in boxes_by_img[img_id]]
+                samples.append((f"oi_train_{img_id}", path, lines))
+    return samples
+
+
+def add_extra_training_samples(
+    train_set: list[tuple[str, Path, list[str]]],
+    used_stems: set[str],
+    backgrounds: list[Path],
+    stats: dict,
+) -> None:
+    """Grow the train split only, after the split is made, so the validation set never changes."""
+    lvis_extra, _ = collect_lvis_samples("train", max_per_class={0: 10_000, 1: 10_000, 2: 10_000}, max_negatives=0)
+    extra = [s for s in lvis_extra if s[0] not in used_stems] + collect_openimages_train()
+
+    def _add(stem: str, lines: list[str]) -> None:
+        lbl = OUT_DIR / "labels" / "train" / f"{stem}.txt"
+        lbl.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        stats["imgs"] += 1
+        for ln in lines:
+            stats[int(ln.split()[0])] += 1
+
+    for stem, src_img, lines in extra:
+        if verify_and_resize_image(src_img, OUT_DIR / "images" / "train" / f"{stem}.jpg"):
+            _add(stem, lines)
+
+    # Balance the added pens with more pencil/eraser studio shots on real backgrounds
+    rng = random.Random(RANDOM_SEED + 1)
+    img_dir = OUT_DIR / "images" / "train"
+    for stem, _, lines in train_set:
+        if not stem.startswith("stat_") or not lines:
+            continue
+        copies = 2 if any(ln.startswith("2 ") for ln in lines) else 1
+        for n in range(copies):
+            comp = f"{stem}_roombg_x{n}"
+            if composite_on_real_background(img_dir / f"{stem}.jpg", rng.choice(backgrounds), img_dir / f"{comp}.jpg"):
+                _add(comp, lines)
 
 
 def collect_sveldman_pens() -> list[tuple[str, Path, list[str]]]:
@@ -412,6 +495,9 @@ def main() -> None:
                         stats["train"]["imgs"] += 1
                         for ln in lines:
                             stats["train"][int(ln.split()[0])] += 1
+
+    print("Adding extra train-only images (Open Images train + remaining LVIS) ...")
+    add_extra_training_samples(train_set, {s[0] for s in all_samples}, all_bgs, stats["train"])
 
     print("\nDataset ready at:", OUT_DIR)
     for sp in ("train", "val"):

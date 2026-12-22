@@ -36,6 +36,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--freeze", type=int, default=10, help="Number of backbone layers to freeze (recommended: 10 for <1k images).")
     p.add_argument("--lr0", type=float, default=0.0015, help="Initial learning rate.")
     p.add_argument("--mosaic", type=float, default=0.4, help="Mosaic augmentation probability.")
+    p.add_argument("--patience", type=int, default=15, help="Stop early after this many epochs without improvement.")
     p.add_argument("--device", default=None, help="Training device (0, mps, cpu). Auto-detected if omitted.")
     p.add_argument("--workers", type=int, default=4, help="Dataloader workers.")
     return p.parse_args()
@@ -68,7 +69,7 @@ def main() -> None:
         lr0=args.lr0,
         cos_lr=True,
         warmup_epochs=min(1.0, args.epochs * 0.2),
-        patience=8,
+        patience=args.patience,
         auto_augment=None,
         erasing=0.0,
         mosaic=args.mosaic,
