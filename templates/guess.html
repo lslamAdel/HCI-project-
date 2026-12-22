@@ -10,11 +10,11 @@
   <p class="guess-sub">Look at {{ drawer }}'s drawing and choose the correct answer.</p>
 
   <div class="guess-layout">
-    <div class="drawing-card">
+    <div class="drawing-card" data-gaze-zone="drawing" data-gaze-label="Drawing">
       <img src="{{ url_for('drawing_image') }}?round={{ game.round }}" alt="{{ drawer }}'s drawing">
     </div>
 
-    <aside class="answers-panel">
+    <aside class="answers-panel" data-gaze-zone="answers" data-gaze-label="Answers">
       <h2>Choose Your Answer</h2>
       <p class="answers-meta" id="answers-meta">
         <span class="meta-lock">{{ si.lock() }}</span><span id="answers-meta-text">Four possibilities. One little guess.</span>
@@ -22,7 +22,7 @@
 
       <div class="answers" id="answers">
         {% for option in options %}
-        <button class="answer gesture-target" type="button" data-answer="{{ option }}">
+        <button class="answer gesture-target" type="button" data-answer="{{ option }}" data-gaze-item>
           <span class="answer-radio" aria-hidden="true">
             <span class="icon-ok">{{ si.check() }}</span><span class="icon-no">{{ i.close() }}</span>
           </span>

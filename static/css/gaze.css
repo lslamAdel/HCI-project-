@@ -1,0 +1,93 @@
+/* ---------- Gaze tracking (Phase IV) ---------- */
+
+/* where the eyes are looking (press G to show/hide) */
+.gaze-dot {
+  position: fixed; z-index: 1200; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(239, 89, 101, .45) 0%, rgba(239, 89, 101, .15) 55%, transparent 70%);
+  border: 2px solid rgba(239, 89, 101, .7);
+  transition: left .08s linear, top .08s linear;
+}
+
+/* small status chip, bottom centre; click it to (re)calibrate */
+.gaze-chip {
+  position: fixed; z-index: 1100; left: 50%; bottom: 10px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px;
+  background: rgba(255, 255, 255, .94); border: 1px solid rgba(37, 48, 62, .12);
+  box-shadow: 0 .2rem .8rem rgba(26, 35, 48, .1); font: 700 11px var(--font); color: #6f6d82; text-decoration: none;
+}
+.gaze-chip::before { content: "👁"; font-size: 12px; }
+.gaze-chip[data-state="on"]   { color: #3e9a73; }
+.gaze-chip[data-state="warn"] { color: #b57a12; }
+.gaze-chip[data-state="lost"] { color: #c4483b; }
+.gaze-chip[data-state="test"] { color: var(--purple); border-style: dashed; }
+
+/* 1. looked away (non-drawing pages) */
+.gaze-banner {
+  position: fixed; z-index: 1150; top: 50px; left: 50%; transform: translateX(-50%);
+  padding: 12px 20px; border-radius: 14px; background: var(--ink); color: #fff;
+  font: 800 15px var(--font); box-shadow: 0 12px 30px rgba(42, 40, 64, .25);
+  animation: gaze-drop .35s cubic-bezier(.34, 1.56, .64, 1);
+}
+@keyframes gaze-drop { from { opacity: 0; transform: translate(-50%, -12px); } }
+
+/* 2. gesture guide: big for novices, folded for experts */
+.guide-card { transition: transform .3s ease, box-shadow .3s ease, max-height .3s ease; }
+.gaze-guide-big .guide-card {
+  transform: scale(1.06); transform-origin: top center;
+  box-shadow: 0 0 0 3px var(--purple), var(--shadow-soft);
+}
+.gaze-guide-big .guide-card .guide-item { padding-top: 11px; padding-bottom: 11px; font-size: 12px; }
+.gaze-guide-big .guide-title::after { content: " · here to help"; font-weight: 600; color: var(--purple); font-size: 11px; }
+.gaze-guide-folded .guide-card .guide-item { display: none; }
+.gaze-guide-folded .guide-title { cursor: pointer; margin-bottom: 0 !important; }
+.gaze-guide-folded .guide-title::after { content: " ▾ look here to open"; font-weight: 600; color: var(--ink-soft); font-size: 11px; }
+
+/* 3. timer the player hasn't noticed */
+.timer.gaze-timer-alert { transform: scale(1.25); transform-origin: top center; transition: transform .3s ease; }
+.timer.gaze-timer-alert small::after { content: " · hurry!"; color: #d64545; }
+
+/* 4. guessing: answers gently pulse */
+.answers-panel.gaze-nudge .answers { animation: gaze-pulse 1.4s ease-in-out infinite; border-radius: 18px; }
+@keyframes gaze-pulse { 50% { box-shadow: 0 0 0 6px rgba(132, 96, 214, .25); } }
+
+/* 5. card / answer being looked at */
+.gaze-focus { box-shadow: 0 0 0 3px rgba(132, 96, 214, .55), var(--shadow-soft) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .answers-panel.gaze-nudge .answers, .gaze-banner { animation: none; }
+}
+
+/* 6. Attention memory: areas you stared at a lot last time -> bigger, clearer, softly glowing */
+.gaze-hot {
+  --ink-soft: #45435a;                    /* grey helper text becomes darker = easier to read */
+  --hot-glow: color-mix(in srgb, var(--purple) 32%, transparent);
+  position: relative;
+  zoom: 1.07;                             /* everything inside is a little bigger */
+  box-shadow: 0 0 0 2px var(--hot-glow), 0 0 22px 4px var(--hot-glow) !important;
+  animation: gaze-glow-in 1.8s ease-out 1, gaze-glow-breathe 4s ease-in-out 1.8s infinite;
+}
+.gaze-hot-2 { zoom: 1.13; --hot-glow: color-mix(in srgb, var(--purple) 45%, transparent); }
+.gaze-hot :is(p, span, small, label, strong, li, h2, h3) { -webkit-font-smoothing: antialiased; }
+/* the header and toolbar are packed tight: glow + clearer text, but no zoom */
+.game-header.gaze-hot, .toolbar.gaze-hot, .header-actions.gaze-hot { zoom: 1; }
+@keyframes gaze-glow-in {
+  0%   { box-shadow: 0 0 0 0 transparent; }
+  45%  { box-shadow: 0 0 0 5px var(--hot-glow), 0 0 44px 12px var(--hot-glow); }
+}
+@keyframes gaze-glow-breathe {
+  50% { box-shadow: 0 0 0 2px var(--hot-glow), 0 0 30px 8px var(--hot-glow); }
+}
+.gaze-hot-tag {
+  position: absolute; z-index: 5; top: -12px; right: 14px; padding: 3px 10px; border-radius: 99px;
+  background: var(--purple); color: #fff; font: 800 11px var(--font); white-space: nowrap; pointer-events: none;
+  zoom: 1; animation: gaze-tag 6.5s ease forwards;
+}
+@keyframes gaze-tag { 0% { opacity: 0; transform: translateY(4px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gaze-hot, .gaze-hot-tag { animation: none; } }
+/* timer: glow hugs the clock instead of a full-width box */
+.timer.gaze-hot { width: fit-content; margin-inline: auto; padding: 6px 26px 4px; border-radius: 20px; background: var(--surface); }
+/* Professional: the guide/camera float inside the canvas, so they glow but don't grow */
+.cam-overlay .gaze-hot { zoom: 1; }
+.cam-overlay .gaze-hot .guide-item { font-size: 10.5px; }
+.cam-overlay .gaze-hot .guide-item strong { font-size: 12.5px; }

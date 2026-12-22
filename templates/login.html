@@ -42,6 +42,20 @@
         <button class="btn btn-outline btn-sm gesture-target" id="bt-cancel" type="button">Cancel</button>
       </div>
 
+      <!-- Face ID: shown when the camera recognises a saved face -->
+      <div class="face-block">
+        <p class="face-status" id="face-status" role="status" aria-live="polite">Face ID is starting...</p>
+        <div class="bt-found" id="face-found" hidden>
+          <span class="bt-avatar" id="face-found-avatar"></span>
+          <span class="bt-found-text">
+            <strong id="face-found-name"></strong>
+            <span>Signing you in...</span>
+            <span class="bt-progress"><i id="face-progress"></i></span>
+          </span>
+          <button class="btn btn-outline btn-sm gesture-target" id="face-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+
       <p class="bt-players-title">Players</p>
       <div class="bt-players" id="bt-players">
         {% for p in players %}
@@ -81,6 +95,10 @@
   <input type="hidden" name="player_id" id="bt-player-id">
   <input type="hidden" name="next" value="{{ next or '' }}">
 </form>
+<form id="face-form" method="post" action="{{ url_for('login_face') }}" hidden>
+  <input type="hidden" name="next" value="{{ next or '' }}">
+</form>
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static', filename='js/login.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/login.js') }}"></script>
+<script src="{{ url_for('static', filename='js/face_login.js') }}"></script>{% endblock %}

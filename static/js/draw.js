@@ -241,6 +241,7 @@
       hold(reason) { holds.add(reason); render(); },
       release(reason) { holds.delete(reason); last = performance.now(); render(); },
       isPaused() { return holds.size > 0; },
+      add(seconds) { msLeft += seconds * 1000; render(); },   // adaptive interface: extra time
     };
   })();
 
@@ -308,6 +309,7 @@
       if (window.handStatus) handStatus.set("lost");
     },
     undo,
+    addTime: (seconds) => timer.add(seconds),
     clear: () => clearBtn.click(),
     finish: () => document.getElementById("finish-btn").click(),
   };

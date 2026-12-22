@@ -27,7 +27,7 @@
 <div class="page-corner tr dots deco"><i></i><i></i><i></i></div>
 
 <main class="container hero">
-  <section class="hero-copy">
+  <section class="hero-copy" data-gaze-zone="menu" data-gaze-label="Menu">
     <h1>Let's Skribble!</h1>
     <p class="tagline">Draw it. Guess it. Laugh about it.
       <span>{{ i.squiggle(44) }}</span></p>
@@ -39,7 +39,7 @@
     <p class="gesture-hint">{{ i.hand() }}Open palm to move · Pinch to select · Giza to pause</p>
   </section>
 
-  <section class="hero-art" aria-hidden="true">
+  <section class="hero-art" aria-hidden="true" data-gaze-zone="art" data-gaze-label="Illustration">
     <div class="ring">
       <div class="ring-inner">
         {{ i.flower() }}

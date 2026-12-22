@@ -152,7 +152,10 @@
     try {
       const response = await fetch("/api/gestures/state", { cache: "no-store" });
       if (!response.ok) throw new Error("Could not read gesture state.");
-      processState(await response.json());
+      const state = await response.json();
+      window.gaze?.update(state.gaze);   // eye tracking rides along with the hand state
+      window.face?.update(state.face);   // so do Face ID and the facial expression
+      processState(state);
     } catch (error) {
       setStatus(`Gesture control error: ${error.message}`);
       stopPolling();

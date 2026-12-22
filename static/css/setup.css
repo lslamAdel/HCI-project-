@@ -156,3 +156,10 @@
 .picker-item.is-nearby .near-badge { display: inline-block; }
 .picker-item.is-nearby { border-color: #bfe3d2; }
 .bt-note { margin-top: 6px; color: #3e9a73; }
+
+/* Eye tracking calibration link (Phase IV) */
+.eye-note { flex-wrap: wrap; gap: 8px; margin-top: 8px; color: var(--ink-soft); font-weight: 700; }
+.eye-pill { padding: 4px 12px; border-radius: 99px; background: #fbf0d6; color: #8a6210; font-weight: 800; }
+.eye-pill.is-ok { background: #e3f3ec; color: #2f7d5c; }
+.eye-pill:hover { filter: brightness(.96); }
+.eye-hint { font-weight: 600; font-size: 12px; }

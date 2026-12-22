@@ -6,7 +6,7 @@
 <main class="container word-page">
 
   <!-- Step 1: hand the laptop to the drawer, the guesser looks away -->
-  <section class="handoff" id="handoff">
+  <section class="handoff" id="handoff" data-gaze-zone="handoff" data-gaze-label="Hand-over">
     <div class="handoff-card">
       <span class="handoff-emoji" aria-hidden="true">🙈</span>
       <p class="eyebrow">Round {{ game.round }} · Secret word time</p>
@@ -22,7 +22,7 @@
     <h1 class="word-title">Choose Your Secret Word! {{ i.sparkle('#f6c85f') }}</h1>
     <p class="word-sub">Pick one word to draw. Your friend will try to guess it!</p>
 
-    <div class="info-row">
+    <div class="info-row" data-gaze-zone="info" data-gaze-label="Round info">
       <span class="info-chip">{{ si.lock() }}Difficulty: {{ difficulty_name }}</span>
       <span class="info-plain">{{ i.clock() }}{{ game.seconds }} seconds to draw · starts on canvas</span>
       <span class="private-chip">{{ si.lock() }}Private · Drawer only</span>
@@ -34,9 +34,9 @@
     </div>
 
     <form id="word-form" method="post" action="{{ url_for('choose_word') }}">
-      <div class="word-grid">
+      <div class="word-grid" data-gaze-zone="words" data-gaze-label="Word cards">
         {% for c in choices %}
-        <label class="word-card gesture-target">
+        <label class="word-card gesture-target" data-gaze-item>
           <input type="radio" name="word" value="{{ c.word }}">
           <span class="word-mark" aria-hidden="true">{{ si.check() }}</span>
           <span class="word-lock" aria-hidden="true">{{ si.lock() }}</span>
@@ -51,7 +51,7 @@
         <span id="word-status-text">No word selected yet · Move to a card and pinch to choose</span>
       </p>
 
-      <div class="word-actions">
+      <div class="word-actions" data-gaze-zone="actions" data-gaze-label="Buttons">
         <button class="btn btn-outline gesture-target" id="word-back" type="button">{{ i.arrow_left() }}Back</button>
         <button class="btn btn-primary gesture-target" id="draw-btn" type="submit" aria-disabled="true">
           <span class="spinner" aria-hidden="true"></span>

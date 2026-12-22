@@ -8,6 +8,8 @@ import cv2
 import mediapipe as mp
 
 from services.gesture_classifier import GestureClassifier
+from services.gaze_service import gaze_service
+from services.face_service import face_service
 
 
 logger = logging.getLogger(__name__)
@@ -91,7 +93,10 @@ class GestureService:
         with self._lock:
             if self._state["running"]:
                 self._last_client_at = time.monotonic()
-            return dict(self._state)
+            state = dict(self._state)
+        state["gaze"] = gaze_service.snapshot()   # eyes travel with the hand state
+        state["face"] = face_service.snapshot()   # who + mood travel with it too
+        return state
 
     def video_stream(self):
         last_sequence = -1
@@ -166,6 +171,10 @@ class GestureService:
                         raise RuntimeError("The camera stopped returning frames.")
 
                     frame = cv2.flip(frame, 1)
+                    # Eye tracking shares this camera: hand it the frame (it runs in its own thread).
+                    gaze_service.submit(frame.copy())
+                    # Face ID + facial expression share it too (own thread as well).
+                    face_service.submit(frame.copy())
                     result = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                     gesture = score = x = y = None
                     hand_detected = bool(result.multi_hand_landmarks)

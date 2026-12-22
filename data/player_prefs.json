@@ -1,6 +1,6 @@
 {
   "Farah": {
-    "difficulty": "professional",
+    "difficulty": "casual",
     "rounds": 4,
     "player2": "Mostafa"
   },
@@ -10,8 +10,8 @@
     "player2": "Omar"
   },
   "Raneen": {
-    "difficulty": "professional",
-    "rounds": 6,
-    "player2": "Omar"
+    "difficulty": "casual",
+    "rounds": 4,
+    "player2": "Farah"
   }
 }

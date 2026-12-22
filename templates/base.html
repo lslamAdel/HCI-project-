@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme_pro.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/gestures.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gaze.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/face.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}{{ ' theme-pro' if pro_theme }}">
@@ -43,8 +45,13 @@
   Starting gesture recognition…
 </div>
 <div class="gesture-pointer" id="gesture-pointer" aria-hidden="true" hidden></div>
+<script type="application/json" id="gaze-config">{{ (gaze_config or {}) | tojson }}</script>
 <script src="{{ url_for('static', filename='js/modals.js') }}"></script>
+<script src="{{ url_for('static', filename='js/gaze.js') }}"></script>
+<script src="{{ url_for('static', filename='js/face.js') }}"></script>
 <script src="{{ url_for('static', filename='js/site_gestures.js') }}"></script>
 {% block scripts %}{% endblock %}
+<script src="{{ url_for('static', filename='js/gaze_adapt.js') }}"></script>
+<script src="{{ url_for('static', filename='js/emotion_adapt.js') }}"></script>
 </body>
 </html>

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Calibrate your eyes - Skribble{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/calibrate.css') }}">{% endblock %}
+{% block header %}{% endblock %}
+
+{% block content %}
+<main class="cal" id="cal" data-player="{{ cal_player }}" data-next="{{ next }}">
+  <!-- intro -->
+  <section class="cal-card" id="cal-intro">
+    <span class="cal-eye" aria-hidden="true">👁</span>
+    <p class="cal-eyebrow">Eye tracking · {{ cal_player }}</p>
+    <h1>Let's calibrate your eyes</h1>
+    <p class="cal-sub">A dot will move to 5 spots. <strong>Follow it with your eyes only</strong> and keep your head still. It takes about 10 seconds.</p>
+    <ul class="cal-tips">
+      <li>Sit the way you'll play, about an arm's length from the screen</li>
+      <li>Light on your face, not behind you</li>
+      <li>Glasses are fine, as long as they don't reflect the screen</li>
+    </ul>
+    <p class="cal-status" id="cal-status" data-state="wait">Looking for your eyes...</p>
+    <div class="cal-actions">
+      <button class="btn btn-primary gesture-target" id="cal-start" type="button" disabled>{{ i.play() }}Start</button>
+      <a class="btn btn-outline gesture-target" href="{{ next }}">Skip for now</a>
+    </div>
+  </section>
+
+  <!-- the moving dot -->
+  <div class="cal-dot" id="cal-dot" hidden><i></i></div>
+  <p class="cal-step" id="cal-step" hidden></p>
+
+  <!-- result -->
+  <section class="cal-card" id="cal-done" hidden>
+    <span class="cal-eye" aria-hidden="true">✅</span>
+    <h1>All set, {{ cal_player }}!</h1>
+    <p class="cal-sub">The red circle now follows your eyes. Look around the screen to check it.<br>If it's far off, try again with your head a little stiller.</p>
+    <div class="cal-actions">
+      <a class="btn btn-primary gesture-target" id="cal-continue" href="{{ next }}">Continue</a>
+      <button class="btn btn-outline gesture-target" id="cal-again" type="button">Try again</button>
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/calibrate.js') }}"></script>{% endblock %}

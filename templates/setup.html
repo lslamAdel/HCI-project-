@@ -18,6 +18,19 @@
   <p class="setup-note">{{ si.sparkles() }}Welcome back, {{ player1 }}! We kept the setup from your last game.</p>
   {% endif %}
   <p class="setup-note bt-note" id="bt-note" hidden></p>
+  {% set eyes_ok = gaze_calibrated(player1) %}
+  <p class="setup-note eye-note">
+    <span aria-hidden="true">👁</span> Eye tracking:
+    <a class="eye-pill gesture-target {{ 'is-ok' if eyes_ok }}" href="{{ url_for('calibrate', player=player1, next=url_for('setup')) }}">
+      {{ player1 }} {{ '✓ calibrated' if eyes_ok else '· calibrate (10 s)' }}</a>
+    <span class="eye-hint">Player 2 can calibrate from the 👁 chip at the bottom of any screen.</span>
+  </p>
+
+  <p class="setup-note eye-note">
+    <span aria-hidden="true">🙂</span> Face ID:
+    <a class="eye-pill gesture-target" href="{{ url_for('face_enroll', next=url_for('setup')) }}">Save {{ player1 }}'s face</a>
+    <span class="eye-hint">Then you can sign in with your face, and the game reacts to how you feel.</span>
+  </p>
 
   <form class="setup-grid" id="setup-form" method="post" action="{{ url_for('setup') }}">
     <div class="setup-main">
@@ -28,7 +41,7 @@
           <h2 id="players-h">Who's Playing?</h2>
           <span class="block-meta" id="players-meta">{{ '2 players signed in' if player2 else '1 of 2 players signed in' }}</span>
         </div>
-        <div class="players">
+        <div class="players" data-gaze-zone="players" data-gaze-label="Players">
           <div class="player-card">
             <span class="avatar-lg tone-yellow">{{ si.smile() }}</span>
             <span class="player-info">
@@ -60,7 +73,7 @@
           <h2 id="diff-h">Choose Your Difficulty</h2>
           <span class="block-meta">Pick one</span>
         </div>
-        <div class="choices">
+        <div class="choices" data-gaze-zone="difficulty" data-gaze-label="Difficulty">
           <label class="choice-card gesture-target">
             <input type="radio" name="difficulty" value="casual" data-name="Casual" data-seconds="60"
                    {{ 'checked' if difficulty == 'casual' }}>
@@ -91,7 +104,7 @@
       <!-- Rounds -->
       <section class="block" aria-labelledby="rounds-h">
         <div class="block-head"><h2 id="rounds-h">How Many Rounds?</h2></div>
-        <div class="rounds">
+        <div class="rounds" data-gaze-zone="rounds" data-gaze-label="Rounds">
           {% for n in round_options %}
           <label class="round-option gesture-target">
             <input type="radio" name="rounds" value="{{ n }}" {{ 'checked' if n == rounds }}>
@@ -103,7 +116,7 @@
     </div>
 
     <!-- Live summary -->
-    <aside class="summary" id="summary">
+    <aside class="summary" id="summary" data-gaze-zone="summary" data-gaze-label="Summary">
       <p class="summary-eyebrow"><i></i><span id="sum-status">Ready when you are</span></p>
       <h2>Your Game Setup</h2>
       <p class="summary-sub">A quick peek before the first scribble.</p>
