@@ -15,7 +15,7 @@ from services.tool_detector import ToolStabilizer, detector
 
 
 def test_stabilizer_debounce() -> None:
-    stab = ToolStabilizer(window=3, min_hits=2, switch_conf=0.42)
+    stab = ToolStabilizer()
     # 1st frame alone should not switch yet when require_streak=True
     assert stab.update([{"label": "pen", "tool": "pen", "confidence": 0.88}], require_streak=True) is None
     # 2nd consecutive frame locks in "pen"
@@ -26,6 +26,23 @@ def test_stabilizer_debounce() -> None:
     assert stab.update([{"label": "eraser", "tool": "eraser", "confidence": 0.75}], require_streak=True) == "pen"
     # Second frame of "eraser" switches cleanly to "eraser"
     assert stab.update([{"label": "eraser", "tool": "eraser", "confidence": 0.81}], require_streak=True) == "eraser"
+
+
+def test_stabilizer_combines_weak_frames() -> None:
+    def seen(tool: str, conf: float) -> list[dict]:
+        return [{"label": tool, "tool": tool, "confidence": conf}]
+
+    # Blurry pencil: never confident, sometimes missed, once mistaken for a pen
+    stab = ToolStabilizer()
+    for frame in (seen("pencil", 0.4), [], seen("pencil", 0.38), seen("pen", 0.35), seen("pencil", 0.45), seen("pencil", 0.4)):
+        stab.update(frame)
+    assert stab.active_tool == "pencil"
+
+    # A few faint background blips never pick a tool
+    stab = ToolStabilizer()
+    for frame in (seen("pen", 0.25), [], [], seen("pencil", 0.3), [], seen("pen", 0.25)):
+        stab.update(frame)
+    assert stab.active_tool is None
 
 
 def test_model_and_flask_endpoints() -> None:

@@ -31,8 +31,10 @@ python detect_tools.py --source path/to/desk.jpg --save annotated.jpg --no-show
 
 Two fine-tuned checkpoints are bundled in `models/`:
 
-- `stationery_yolo26.pt`: YOLO26-Small, used by the game (0.47 mAP50 on the validation set)
-- `stationery_yolo26n.pt`: YOLO26-Nano, about twice as fast on CPU and slightly less accurate (0.46 mAP50). To use it on a slow laptop, set `YOLO26_WEIGHTS=models/stationery_yolo26n.pt`.
+- `stationery_yolo26.pt`: YOLO26-Nano, used by the game. It handles a moving, hand-held object at least as well as the larger model, at half the cost.
+- `stationery_yolo26s.pt`: YOLO26-Small, slightly better on still photos. To use it, set `YOLO26_WEIGHTS=models/stationery_yolo26s.pt`.
+
+Models run through OpenVINO, about 3x faster than PyTorch on a CPU. The first start converts the model (a few seconds) and caches it in `models/.openvino/`. Set `YOLO26_BACKEND=torch` to turn this off.
 
 If you want to rebuild the open-source dataset or add samples of your own specific stationery:
 

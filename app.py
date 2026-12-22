@@ -136,6 +136,7 @@ def setup():
         return redirect(url_for("login", next=url_for("setup")))
 
     scanner.start()
+    detector.warm_up()   # so the camera is ready when the first round starts
     others = [p["name"] for p in players.PLAYERS if p["name"] != player1]
     prefs = load_prefs()
 
@@ -409,7 +410,7 @@ def yolo_detect():
     if "image" in request.files:
         raw = request.files["image"].read()
         frame = detector.decode_image_bytes(raw)
-        single_shot = True
+        single_shot = request.form.get("live") != "true"
         annotate = request.form.get("annotate", "true").lower() != "false"
     else:
         payload = request.get_json(silent=True) or {}

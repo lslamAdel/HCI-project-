@@ -6,7 +6,9 @@ trained on `pen`, `pencil`, and `eraser` bounding boxes (no zero-shot).
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
+import shutil
 import threading
 import time
 from collections import deque
@@ -18,6 +20,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = ROOT / "models"
+OPENVINO_CACHE = MODELS_DIR / ".openvino"
+
+# Live frames use a low threshold because ToolStabilizer combines several frames before switching.
+LIVE_CONF = 0.2
 
 # Canonical class -> Skribble drawing tool mapping
 CLASS_TO_TOOL = {
@@ -48,33 +54,72 @@ def resolve_weights_path() -> Path:
 
 
 class ToolStabilizer:
-    """Temporal debounce so 1-frame noise does not flicker the active drawing tool."""
+    """Combines evidence from several webcam frames into one steady tool choice.
 
-    def __init__(self, window: int = 3, min_hits: int = 2, switch_conf: float = 0.42) -> None:
-        self.window = window
-        self.min_hits = min_hits
-        self.switch_conf = switch_conf
-        self._history: deque[str | None] = deque(maxlen=window)
+    Each frame adds its confidence to the class it saw, and older evidence fades. A moving, blurry
+    pen that is only half-recognised in each frame still wins, while a one-frame mistake does not.
+    """
+
+    def __init__(self, decay: float = 0.8, switch_score: float = 1.0, lead: float = 1.4, cap: float = 2.0) -> None:
+        self.decay = decay                # how much evidence survives each frame
+        self.switch_score = switch_score  # evidence needed to switch (more than one frame can give)
+        self.lead = lead                  # the winner must beat the runner-up by this factor
+        self.cap = cap                    # keeps old evidence from delaying a real tool change
+        self.scores: dict[str, float] = {}
         self.active_tool: str | None = None
 
+    def leading_tool(self) -> str | None:
+        return max(self.scores, key=self.scores.get) if self.scores else None
+
     def update(self, detections: list[dict[str, Any]], require_streak: bool = True) -> str | None:
-        strong = [d for d in detections if d["confidence"] >= self.switch_conf and d["tool"] in CLASS_TO_TOOL.values()]
-        if not strong:
-            self._history.append(None)
-            return self.active_tool
+        best: dict[str, float] = {}
+        for d in detections:
+            if d["tool"] in CLASS_TO_TOOL.values():
+                best[d["tool"]] = max(best.get(d["tool"], 0.0), d["confidence"])
 
-        top_tool = max(strong, key=lambda d: d["confidence"])["tool"]
         if not require_streak:
-            self._history.clear()
-            self._history.append(top_tool)
-            self.active_tool = top_tool
+            if best:
+                self.active_tool = max(best, key=best.get)
+                self.scores = {self.active_tool: self.switch_score}
             return self.active_tool
 
-        self._history.append(top_tool)
-        hits = sum(1 for item in self._history if item == top_tool)
-        if hits >= self.min_hits:
-            self.active_tool = top_tool
+        faded = {t: s * self.decay for t, s in self.scores.items() if s * self.decay > 0.05}
+        self.scores = {t: min(self.cap, faded.get(t, 0.0) + best.get(t, 0.0)) for t in faded.keys() | best.keys()}
+
+        ranked = sorted(self.scores.items(), key=lambda kv: kv[1], reverse=True)
+        if best and ranked:
+            tool, score = ranked[0]
+            runner_up = ranked[1][1] if len(ranked) > 1 else 0.0
+            if tool in best and score >= self.switch_score and score >= self.lead * runner_up:
+                self.active_tool = tool
         return self.active_tool
+
+
+def load_fast_model(weights: Path, imgsz: int):
+    """Load weights through OpenVINO (about 3x faster on CPU), or plain PyTorch if that isn't possible.
+
+    The converted model is cached in models/.openvino, so only the first start is slower.
+    """
+    from ultralytics import YOLO
+
+    if os.environ.get("YOLO26_BACKEND", "openvino") == "openvino":
+        try:
+            import openvino  # noqa: F401
+
+            key = f"{hashlib.sha256(weights.read_bytes()).hexdigest()[:12]}_{imgsz}"
+            converted = OPENVINO_CACHE / f"{key}_openvino_model"
+            if not (converted / "metadata.yaml").exists():
+                OPENVINO_CACHE.mkdir(parents=True, exist_ok=True)
+                source = OPENVINO_CACHE / f"{key}.pt"
+                shutil.copyfile(weights, source)
+                try:
+                    YOLO(str(source)).export(format="openvino", imgsz=imgsz, dynamic=True, verbose=False)
+                finally:
+                    source.unlink(missing_ok=True)
+            return YOLO(str(converted), task="detect")
+        except Exception as exc:
+            print(f"[YOLO26] OpenVINO unavailable, using PyTorch instead: {exc}")
+    return YOLO(str(weights))
 
 
 class StationeryDetector:
@@ -88,6 +133,7 @@ class StationeryDetector:
         self._weights_path: Path | None = None
         self._weights_mtime: float = 0.0
         self._load_error: str | None = None
+        self._warmup_started = False
         self._stabilizers: dict[str, ToolStabilizer] = {}
 
         # Optional backend OpenCV webcam state
@@ -108,9 +154,7 @@ class StationeryDetector:
             return True
 
         try:
-            from ultralytics import YOLO
-
-            self._model = YOLO(str(weights))
+            self._model = load_fast_model(weights, self.imgsz)
             self._weights_path = weights
             self._weights_mtime = mtime
             self._load_error = None
@@ -119,6 +163,18 @@ class StationeryDetector:
             self._load_error = f"Failed to load YOLO26 model: {exc}"
             self._model = None
             return False
+
+    def warm_up(self) -> None:
+        """Load the model in the background before the drawing round needs it."""
+        if self._warmup_started:
+            return
+        self._warmup_started = True
+
+        def _load() -> None:
+            blank = np.zeros((312, 416, 3), np.uint8)
+            self.detect_frame(blank, session_key="warm_up", single_shot=True)
+
+        threading.Thread(target=_load, daemon=True).start()
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -150,7 +206,8 @@ class StationeryDetector:
         """Run YOLO26 detection on a BGR image and return normalized boxes + stabilized tool."""
         t0 = time.perf_counter()
         h, w = frame_bgr.shape[:2]
-        use_conf = conf if conf is not None else self.conf_threshold
+        default_conf = self.conf_threshold if single_shot else min(LIVE_CONF, self.conf_threshold)
+        use_conf = conf if conf is not None else default_conf
 
         with self._lock:
             if not self._ensure_model() or self._model is None:
@@ -202,6 +259,12 @@ class StationeryDetector:
         detections.sort(key=lambda d: d["confidence"], reverse=True)
         stabilizer = self._get_stabilizer(session_key)
         active_tool = stabilizer.update(detections, require_streak=not single_shot)
+
+        # Live view: one steady box, labelled with the class that leads over recent frames
+        if not single_shot and detections:
+            leader = stabilizer.leading_tool()
+            box_src = next((d for d in detections if d["tool"] == leader), detections[0])
+            detections = [{**box_src, "label": leader or box_src["label"], "tool": leader or box_src["tool"]}]
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
         return {

@@ -297,14 +297,44 @@
   let backendPollTimer = null;
   let detectInFlight = false;
   const captureCanvas = document.createElement("canvas");
-  captureCanvas.width = 384;
-  captureCanvas.height = 288;
+  const CAPTURE_WIDTH = 416;      // the size the detector works at
+  captureCanvas.width = CAPTURE_WIDTH;
+  captureCanvas.height = 312;
   const captureCtx = captureCanvas.getContext("2d");
 
   function clearBoxesOverlay() {
     if (!camBoxes) return;
     const bctx = camBoxes.getContext("2d");
     bctx.clearRect(0, 0, camBoxes.width, camBoxes.height);
+  }
+
+  // Detections arrive ~10 times a second; glide the box between them on every screen refresh
+  // and keep it for a moment when a blurry frame is missed.
+  const HOLD_BOX_MS = 450;
+  let boxTarget = null;
+  let boxShown = null;
+  let boxSeenAt = 0;
+  let boxAnim = null;
+
+  function trackBox(det) {
+    if (det) {
+      boxTarget = det;
+      boxSeenAt = performance.now();
+      if (!boxAnim) boxAnim = requestAnimationFrame(animateBox);
+    }
+  }
+
+  function animateBox() {
+    boxAnim = null;
+    if (!boxTarget || performance.now() - boxSeenAt > HOLD_BOX_MS) {
+      boxTarget = boxShown = null;
+      clearBoxesOverlay();
+      return;
+    }
+    const from = boxShown || boxTarget.box;
+    boxShown = from.map((v, k) => v + (boxTarget.box[k] - v) * 0.3);
+    renderDetectionsOverlay([{ ...boxTarget, box: boxShown }]);
+    boxAnim = requestAnimationFrame(animateBox);
   }
 
   function renderDetectionsOverlay(detections) {
@@ -347,18 +377,17 @@
 
   // The server keeps reporting the last locked-in tool, even with nothing in view. Only act
   // when the camera shows a *new* tool, so clicking a tool chip by hand isn't undone.
-  const FORGET_AFTER_EMPTY = 6;   // empty frames (~1.5 s) before the same object counts as new
+  const FORGET_AFTER_MS = 1500;   // out of view this long, the same object counts as new
   let lastCamTool = null;
-  let emptyFrames = 0;
+  let lastSeenAt = 0;
 
   function followCameraTool(res) {
     const seen = res.top_detection && res.top_detection.tool;
     if (!seen) {
-      emptyFrames += 1;
-      if (emptyFrames >= FORGET_AFTER_EMPTY) lastCamTool = null;
+      if (performance.now() - lastSeenAt > FORGET_AFTER_MS) lastCamTool = null;
       return;
     }
-    emptyFrames = 0;
+    lastSeenAt = performance.now();
     if (seen === res.active_tool && seen !== lastCamTool) {
       lastCamTool = seen;
       setTool(seen, true);
@@ -403,8 +432,8 @@
     try {
       const vw = camVideo.videoWidth || 640;
       const vh = camVideo.videoHeight || 480;
-      captureCanvas.width = 384;
-      captureCanvas.height = Math.max(216, Math.round((384 * vh) / vw));
+      const captureHeight = Math.round((CAPTURE_WIDTH * vh) / vw);
+      if (captureCanvas.height !== captureHeight) captureCanvas.height = captureHeight;
       // Mirror horizontally to match the mirrored webcam view 1:1
       captureCtx.save();
       captureCtx.translate(captureCanvas.width, 0);
@@ -412,14 +441,16 @@
       captureCtx.drawImage(camVideo, 0, 0, captureCanvas.width, captureCanvas.height);
       captureCtx.restore();
 
-      const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.78);
-      const resp = await fetch("/api/yolo/detect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: dataUrl, single_shot: false }),
-      });
+      // toBlob encodes off the main thread, so drawing stays smooth
+      const blob = await new Promise((done) => captureCanvas.toBlob(done, "image/jpeg", 0.8));
+      const fd = new FormData();
+      fd.append("image", blob, "frame.jpg");
+      fd.append("live", "true");
+      fd.append("annotate", "false");
+      const resp = await fetch("/api/yolo/detect", { method: "POST", body: fd });
       const data = await resp.json();
-      renderDetectionsOverlay(data.detections || []);
+      if (!mediaStream) return;    // the camera was stopped while we waited
+      trackBox(data.top_detection);
       applyDetectionResult(data, "Live");
     } catch (_) {
       // Keep running smoothly on transient network hiccups
@@ -428,8 +459,19 @@
     }
   }
 
+  // Up to ~10 checks a second. A slow laptop gets a rest as long as the check itself took,
+  // so detection never uses up the whole CPU.
+  async function detectLoop(stream) {
+    const started = performance.now();
+    await detectCurrentVideoFrame();
+    if (mediaStream !== stream) return;    // stopped or restarted meanwhile
+    const took = performance.now() - started;
+    detectTimer = setTimeout(() => detectLoop(stream), Math.max(100 - took, Math.min(took, 400), 15));
+  }
+
   function stopYoloCamera() {
-    if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
+    if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
+    boxTarget = boxShown = null;
     if (backendPollTimer) { clearInterval(backendPollTimer); backendPollTimer = null; }
     if (mediaStream) {
       mediaStream.getTracks().forEach((t) => t.stop());
@@ -491,7 +533,7 @@
         if (camToggleBtn) camToggleBtn.classList.add("is-active");
         setCamStatus("hand", "YOLO26 live · Show a pen, pencil, or eraser");
         if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${TOOL_NAMES[tool] || tool} tool`);
-        detectTimer = setInterval(detectCurrentVideoFrame, 260);
+        detectTimer = setTimeout(detectLoop, 0, mediaStream);
         return;
       } catch (_) {
         // Fall through to backend OpenCV stream or photo tester
