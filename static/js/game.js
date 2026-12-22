@@ -28,12 +28,17 @@
   // Hand-tracking status in the bottom-left corner.
   // The socket code can call: handStatus.set("hand") / ("lost") / ("mouse")
   const pill = document.getElementById("hand-status");
-  const labels = { hand: "Hand detected", lost: "No hand detected", mouse: "Mouse mode" };
+  const labels = {
+    hand: "Hand detected",
+    yolo: "YOLO26 cam active",
+    lost: "No camera / hand",
+    mouse: "Mouse mode",
+  };
   window.handStatus = {
-    set(state) {
-      pill.classList.toggle("is-hand", state === "hand");
+    set(state, customLabel) {
+      pill.classList.toggle("is-hand", state === "hand" || state === "yolo");
       pill.classList.toggle("is-lost", state === "lost");
-      pill.querySelector("span").textContent = labels[state] || labels.mouse;
+      pill.querySelector("span").textContent = customLabel || labels[state] || labels.mouse;
     },
   };
 })();

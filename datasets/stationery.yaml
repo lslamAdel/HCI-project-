@@ -1,0 +1,9 @@
+# Ultralytics YOLO26 dataset config for Skribble tool detection
+path: stationery
+train: images/train
+val: images/val
+
+names:
+  0: pen
+  1: pencil
+  2: eraser

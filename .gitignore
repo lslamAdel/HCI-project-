@@ -2,3 +2,7 @@
 __pycache__/
 *.pyc
 data/accounts.json
+datasets/stationery/
+datasets/.cache/
+runs/
+/yolo*.pt

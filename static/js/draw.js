@@ -24,10 +24,10 @@
   }
 
   function strokeStyle(s) {
-    const base = { color: s.color, width: s.size, alpha: 1 };
+    const base = { color: s.color, width: s.size, alpha: 0.94 };
     if (s.tool === "brush") return { ...base, width: s.size * 1.9, alpha: 0.85 };
-    if (s.tool === "fineliner") return { ...base, width: Math.max(1.5, s.size * 0.5) };
-    if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6 };
+    if (s.tool === "pen" || s.tool === "fineliner") return { ...base, width: Math.max(1.8, s.size * 0.55), alpha: 1 };
+    if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6, alpha: 1 };
     return base;
   }
 
@@ -118,20 +118,34 @@
   function choose(group, btn) {
     document.querySelectorAll(group).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
   }
+  function setTool(nextTool, fromYolo = false) {
+    const normalized = nextTool === "fineliner" ? "pen" : nextTool;
+    const chip = document.querySelector(`.tool-chip[data-tool="${normalized}"]`);
+    if (!chip) return false;
+    const changed = tool !== normalized;
+    choose(".tool-chip", chip);
+    tool = normalized;
+    if (fromYolo && changed) {
+      chip.classList.remove("is-yolo-switched");
+      void chip.offsetWidth;
+      chip.classList.add("is-yolo-switched");
+    }
+    return changed;
+  }
+
   document.querySelectorAll(".swatch").forEach((b) => {
     if (["#e8dcc4", "#cfcfd4", "#ffffff"].includes(b.dataset.color)) b.classList.add("is-light");
     b.addEventListener("click", () => {
       choose(".swatch", b); color = b.dataset.color;
       if (tool === "eraser") {                    // picking a colour means "draw again"
-        const pencil = document.querySelector('.tool-chip[data-tool="pencil"]');
-        if (pencil) { choose(".tool-chip", pencil); tool = "pencil"; }
+        setTool("pencil");
       }
     });
   });
   document.querySelectorAll(".size-btn").forEach((b) =>
     b.addEventListener("click", () => { choose(".size-btn", b); size = Number(b.dataset.size); }));
   document.querySelectorAll(".tool-chip").forEach((b) =>
-    b.addEventListener("click", () => { choose(".tool-chip", b); tool = b.dataset.tool; }));
+    b.addEventListener("click", () => { setTool(b.dataset.tool, false); }));
 
   function undo() {
     if (locked || !strokes.length) return;
@@ -182,6 +196,7 @@
   function submit(reason) {
     if (locked && reason !== "timeout") return;
     locked = true;
+    stopYoloCamera();
     endStroke();
     wrap.classList.add("is-locked");
     refreshButtons();
@@ -243,9 +258,31 @@
     game.on("resume", () => timer.release("menu"));
   }
 
-  // ---------------- hand-tracking hooks for the socket code ----------------
+  // ---------------- YOLO26 tool detection + camera feed ----------------
   const cursor = document.getElementById("hand-cursor");
   const camStatus = document.querySelectorAll("#cam-status");
+  const camVideo = document.getElementById("cam-video");
+  const camFeed = document.getElementById("cam-feed");
+  const camBoxes = document.getElementById("cam-boxes");
+  const camPlaceholder = document.getElementById("cam-placeholder");
+  const camLive = document.getElementById("cam-live");
+  const camLiveLabel = document.getElementById("cam-live-label");
+  const camToolBadge = document.getElementById("cam-tool-badge");
+  const camToggleBtn = document.getElementById("cam-toggle-btn");
+  const yoloPhotoInput = document.getElementById("yolo-photo-input");
+
+  const BOX_COLORS = {
+    pen: "#6c4ed9",
+    pencil: "#d98a2b",
+    eraser: "#e05a6d",
+  };
+  const TOOL_NAMES = {
+    pen: "Pen",
+    pencil: "Pencil",
+    eraser: "Eraser",
+    brush: "Brush",
+  };
+
   function setCamStatus(state, label) {
     camStatus.forEach((el) => {
       el.hidden = false;
@@ -254,6 +291,245 @@
       el.querySelector("span").textContent = label;
     });
   }
+
+  let mediaStream = null;
+  let detectTimer = null;
+  let backendPollTimer = null;
+  let detectInFlight = false;
+  const captureCanvas = document.createElement("canvas");
+  captureCanvas.width = 384;
+  captureCanvas.height = 288;
+  const captureCtx = captureCanvas.getContext("2d");
+
+  function clearBoxesOverlay() {
+    if (!camBoxes) return;
+    const bctx = camBoxes.getContext("2d");
+    bctx.clearRect(0, 0, camBoxes.width, camBoxes.height);
+  }
+
+  function renderDetectionsOverlay(detections) {
+    if (!camBoxes) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = camBoxes.clientWidth || 240;
+    const h = camBoxes.clientHeight || 180;
+    if (camBoxes.width !== Math.round(w * dpr) || camBoxes.height !== Math.round(h * dpr)) {
+      camBoxes.width = Math.round(w * dpr);
+      camBoxes.height = Math.round(h * dpr);
+    }
+    const bctx = camBoxes.getContext("2d");
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, w, h);
+
+    (detections || []).forEach((det) => {
+      const [nx1, ny1, nx2, ny2] = det.box;
+      const x = nx1 * w;
+      const y = ny1 * h;
+      const bw = Math.max(8, (nx2 - nx1) * w);
+      const bh = Math.max(8, (ny2 - ny1) * h);
+      const color = BOX_COLORS[det.label] || "#6c4ed9";
+      const pct = Math.round(det.confidence * 100);
+      const text = `${TOOL_NAMES[det.label] || det.label} ${pct}%`;
+
+      bctx.strokeStyle = color;
+      bctx.lineWidth = 2.2;
+      bctx.strokeRect(x, y, bw, bh);
+
+      bctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
+      const tw = bctx.measureText(text).width;
+      const pillH = 17;
+      const py = y > pillH + 2 ? y - pillH : y;
+      bctx.fillStyle = color;
+      bctx.fillRect(x, py, tw + 10, pillH);
+      bctx.fillStyle = "#ffffff";
+      bctx.fillText(text, x + 5, py + 12);
+    });
+  }
+
+  function applyDetectionResult(res, modeLabel = "YOLO26") {
+    if (!res || !res.ok) {
+      setCamStatus("lost", (res && res.error) || "YOLO26 detector unavailable");
+      return;
+    }
+
+    if (res.active_tool) {
+      setTool(res.active_tool, true);
+    }
+
+    const top = res.top_detection;
+    if (top) {
+      const pct = Math.round(top.confidence * 100);
+      const activeName = TOOL_NAMES[res.active_tool || top.tool] || top.tool;
+      if (camToolBadge) {
+        camToolBadge.hidden = false;
+        camToolBadge.textContent = `${TOOL_NAMES[top.label] || top.label} · ${pct}%`;
+      }
+      setCamStatus("hand", `${modeLabel}: ${top.label} (${pct}%) → ${activeName}`);
+      if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${activeName} (${pct}%)`);
+    } else {
+      const activeName = TOOL_NAMES[tool] || tool;
+      if (camToolBadge) {
+        camToolBadge.hidden = false;
+        camToolBadge.textContent = `Tool: ${activeName}`;
+      }
+      setCamStatus("hand", `${modeLabel} ready · Show pen, pencil, or eraser`);
+      if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${activeName} tool`);
+    }
+  }
+
+  async function detectCurrentVideoFrame() {
+    if (locked || detectInFlight || document.hidden || !mediaStream || !camVideo || camVideo.readyState < 2) {
+      return;
+    }
+    detectInFlight = true;
+    try {
+      const vw = camVideo.videoWidth || 640;
+      const vh = camVideo.videoHeight || 480;
+      captureCanvas.width = 384;
+      captureCanvas.height = Math.max(216, Math.round((384 * vh) / vw));
+      // Mirror horizontally to match the mirrored webcam view 1:1
+      captureCtx.save();
+      captureCtx.translate(captureCanvas.width, 0);
+      captureCtx.scale(-1, 1);
+      captureCtx.drawImage(camVideo, 0, 0, captureCanvas.width, captureCanvas.height);
+      captureCtx.restore();
+
+      const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.78);
+      const resp = await fetch("/api/yolo/detect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: dataUrl, single_shot: false }),
+      });
+      const data = await resp.json();
+      renderDetectionsOverlay(data.detections || []);
+      applyDetectionResult(data, "Live");
+    } catch (_) {
+      // Keep running smoothly on transient network hiccups
+    } finally {
+      detectInFlight = false;
+    }
+  }
+
+  function stopYoloCamera() {
+    if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
+    if (backendPollTimer) { clearInterval(backendPollTimer); backendPollTimer = null; }
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
+    if (camVideo) { camVideo.srcObject = null; camVideo.hidden = true; }
+    if (camBoxes) { clearBoxesOverlay(); camBoxes.hidden = true; }
+    if (camLive) camLive.classList.remove("is-live");
+    if (camToggleBtn) camToggleBtn.classList.remove("is-active");
+  }
+
+  function tryBackendOpenCvStream() {
+    if (!camFeed) return;
+    camFeed.classList.add("is-annotated");
+    camFeed.onload = () => {
+      camFeed.hidden = false;
+      if (camPlaceholder) camPlaceholder.hidden = true;
+      if (camLive) camLive.classList.add("is-live");
+      if (camLiveLabel) camLiveLabel.textContent = "Live";
+      if (camToggleBtn) camToggleBtn.classList.add("is-active");
+      setCamStatus("hand", "YOLO26 OpenCV cam · Show pen, pencil, or eraser");
+      if (backendPollTimer) clearInterval(backendPollTimer);
+      backendPollTimer = setInterval(async () => {
+        if (locked) return;
+        try {
+          const r = await fetch("/api/yolo/status");
+          const s = await r.json();
+          if (s.latest && s.latest.ok) applyDetectionResult(s.latest, "Live");
+        } catch (_) {}
+      }, 320);
+    };
+    camFeed.onerror = () => {
+      camFeed.hidden = true;
+      camFeed.removeAttribute("src");
+      if (camPlaceholder) camPlaceholder.hidden = false;
+      if (camLiveLabel) camLiveLabel.textContent = "Ready";
+      setCamStatus("neutral", "No webcam found · Click Photo to test YOLO26");
+    };
+    camFeed.src = `/api/yolo/video_feed?t=${Date.now()}`;
+  }
+
+  async function startYoloCamera() {
+    stopYoloCamera();
+    if (camFeed) { camFeed.hidden = true; camFeed.classList.remove("is-annotated"); }
+
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false,
+        });
+        camVideo.srcObject = mediaStream;
+        await camVideo.play();
+        camVideo.hidden = false;
+        camBoxes.hidden = false;
+        if (camPlaceholder) camPlaceholder.hidden = true;
+        if (camLive) camLive.classList.add("is-live");
+        if (camLiveLabel) camLiveLabel.textContent = "Live";
+        if (camToggleBtn) camToggleBtn.classList.add("is-active");
+        setCamStatus("hand", "YOLO26 live · Show a pen, pencil, or eraser");
+        if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${TOOL_NAMES[tool] || tool} tool`);
+        detectTimer = setInterval(detectCurrentVideoFrame, 260);
+        return;
+      } catch (_) {
+        // Fall through to backend OpenCV stream or photo tester
+      }
+    }
+    tryBackendOpenCvStream();
+  }
+
+  if (camToggleBtn) {
+    camToggleBtn.addEventListener("click", () => {
+      if (mediaStream || backendPollTimer) {
+        stopYoloCamera();
+        if (camFeed) { camFeed.hidden = true; camFeed.removeAttribute("src"); }
+        if (camPlaceholder) camPlaceholder.hidden = false;
+        if (camLiveLabel) camLiveLabel.textContent = "Paused";
+        setCamStatus("neutral", "Camera paused · Click Cam or Photo");
+        if (window.handStatus) handStatus.set("mouse");
+      } else {
+        startYoloCamera();
+      }
+    });
+  }
+
+  if (yoloPhotoInput) {
+    yoloPhotoInput.addEventListener("change", async () => {
+      const file = yoloPhotoInput.files && yoloPhotoInput.files[0];
+      if (!file) return;
+      stopYoloCamera();
+      setCamStatus("neutral", "Running YOLO26 detection…");
+      const fd = new FormData();
+      fd.append("image", file);
+      fd.append("annotate", "true");
+      try {
+        const resp = await fetch("/api/yolo/detect", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (data.annotated_image && camFeed) {
+          camFeed.classList.add("is-annotated");
+          camFeed.onload = null;
+          camFeed.onerror = null;
+          camFeed.src = data.annotated_image;
+          camFeed.hidden = false;
+          if (camPlaceholder) camPlaceholder.hidden = true;
+          if (camLiveLabel) camLiveLabel.textContent = "Photo";
+        }
+        applyDetectionResult(data, "Photo");
+        if (data.ok && (!data.detections || data.detections.length === 0)) {
+          setCamStatus("lost", "No pen, pencil, or eraser detected in photo");
+        }
+      } catch (_) {
+        setCamStatus("lost", "Could not run YOLO26 on that image");
+      } finally {
+        yoloPhotoInput.value = "";
+      }
+    });
+  }
+
+  window.addEventListener("beforeunload", stopYoloCamera);
 
   window.drawing = {
     // x, y: 0-1 position over the canvas. pinching: true while thumb + index touch.
@@ -278,10 +554,16 @@
     setCamFeed(url) {
       document.querySelectorAll("#cam-feed").forEach((img) => { img.src = url; img.hidden = false; });
     },
+    setTool: (name) => setTool(name, true),
+    getTool: () => tool,
+    startCamera: startYoloCamera,
+    stopCamera: stopYoloCamera,
     undo,
     clear: () => clearBtn.click(),
     finish: () => document.getElementById("finish-btn").click(),
   };
 
   refreshButtons();
+  startYoloCamera();
 })();
+

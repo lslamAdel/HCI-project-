@@ -7,10 +7,11 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, render_template, session, redirect, url_for, request, flash, send_file, abort, jsonify
+from flask import Flask, Response, render_template, session, redirect, url_for, request, flash, send_file, abort, jsonify
 from bluetooth_scanner import scanner
 from game_words import pick_words, answer_options
 from markupsafe import Markup
+from services.tool_detector import detector
 import word_icons
 import players
 
@@ -389,6 +390,63 @@ def quit_game():
 
 @app.route("/settings")
 def settings():     return _soon("Settings")
+
+
+# ---- YOLO26 Tool Detection (Pen / Pencil / Eraser) --------------------------
+@app.route("/api/yolo/status")
+def yolo_status():
+    """Return YOLO26 detector readiness, classes, and optional OpenCV stream state."""
+    return jsonify(detector.status())
+
+
+@app.route("/api/yolo/detect", methods=["POST"])
+def yolo_detect():
+    """Detect pens, pencils, and erasers in a webcam frame or uploaded image."""
+    frame = None
+    single_shot = False
+    annotate = False
+
+    if "image" in request.files:
+        raw = request.files["image"].read()
+        frame = detector.decode_image_bytes(raw)
+        single_shot = True
+        annotate = request.form.get("annotate", "true").lower() != "false"
+    else:
+        payload = request.get_json(silent=True) or {}
+        data_url = payload.get("image", "")
+        if data_url:
+            frame = detector.decode_data_url(data_url)
+        single_shot = bool(payload.get("single_shot", False))
+        annotate = bool(payload.get("annotate", False))
+
+    if frame is None:
+        return jsonify({"ok": False, "error": "Invalid or missing image payload."}), 400
+
+    game_id = (session.get("game") or {}).get("id")
+    sess_key = game_id or session.get("player_id") or request.remote_addr or "default"
+    result = detector.detect_frame(frame, session_key=sess_key, single_shot=single_shot)
+
+    if annotate and result.get("ok"):
+        import cv2
+
+        drawn = detector.annotate_frame(frame, result["detections"])
+        ok_jpg, buf = cv2.imencode(".jpg", drawn, [cv2.IMWRITE_JPEG_QUALITY, 86])
+        if ok_jpg:
+            result["annotated_image"] = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+    return jsonify(result), (200 if result.get("ok") else 503)
+
+
+@app.route("/api/yolo/video_feed")
+def yolo_video_feed():
+    """Optional MJPEG stream when using a server-attached OpenCV webcam."""
+    cam_idx = request.args.get("camera", default=0, type=int)
+    if not detector.start_opencv_camera(camera_index=cam_idx):
+        abort(404)
+    return Response(
+        detector.mjpeg_generator(camera_index=cam_idx),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+    )
 
 
 @app.route("/logout", methods=["POST"])
