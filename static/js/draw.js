@@ -345,20 +345,39 @@
     });
   }
 
+  // The server keeps reporting the last locked-in tool, even with nothing in view. Only act
+  // when the camera shows a *new* tool, so clicking a tool chip by hand isn't undone.
+  const FORGET_AFTER_EMPTY = 6;   // empty frames (~1.5 s) before the same object counts as new
+  let lastCamTool = null;
+  let emptyFrames = 0;
+
+  function followCameraTool(res) {
+    const seen = res.top_detection && res.top_detection.tool;
+    if (!seen) {
+      emptyFrames += 1;
+      if (emptyFrames >= FORGET_AFTER_EMPTY) lastCamTool = null;
+      return;
+    }
+    emptyFrames = 0;
+    if (seen === res.active_tool && seen !== lastCamTool) {
+      lastCamTool = seen;
+      setTool(seen, true);
+    }
+  }
+
   function applyDetectionResult(res, modeLabel = "YOLO26") {
     if (!res || !res.ok) {
       setCamStatus("lost", (res && res.error) || "YOLO26 detector unavailable");
       return;
     }
 
-    if (res.active_tool) {
-      setTool(res.active_tool, true);
-    }
+    if (modeLabel === "Photo") lastCamTool = null;   // an uploaded photo always applies
+    followCameraTool(res);
 
     const top = res.top_detection;
     if (top) {
       const pct = Math.round(top.confidence * 100);
-      const activeName = TOOL_NAMES[res.active_tool || top.tool] || top.tool;
+      const activeName = TOOL_NAMES[tool] || tool;
       if (camToolBadge) {
         camToolBadge.hidden = false;
         camToolBadge.textContent = `${TOOL_NAMES[top.label] || top.label} · ${pct}%`;
