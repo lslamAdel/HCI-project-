@@ -47,6 +47,7 @@
         <thead><tr><th>Area</th><th>Seconds</th><th>Share</th></tr></thead>
         <tbody id="hm-zones"></tbody>
       </table>
+      <p class="hm-tip">Pick a player to see which areas are <strong>✨ emphasised next time</strong>: the ones they stared at most in their last 3 visits come back bigger, clearer and glowing.</p>
       <div class="hm-actions">
         <a class="btn btn-primary btn-sm" href="{{ url_for('gaze_export') }}">Download CSV (for ANOVA)</a>
         <form method="post" action="{{ url_for('gaze_clear') }}"

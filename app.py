@@ -214,6 +214,8 @@ def gaze_context():
         "calibrated": calibrated,
         "record": request.endpoint not in NO_GAZE_RECORDING,
         "margin": gaze_store.TARGET_MARGIN,
+        # areas this player stared at a lot last time(s) -> shown bigger / clearer now
+        "hot_zones": gaze_store.hot_zones(player, request.endpoint),
         "debug": app.debug,
     }}
 
@@ -257,7 +259,11 @@ def heatmap():
 
 @app.route("/api/gaze/heatmap")
 def gaze_heatmap_data():
-    return jsonify(gaze_store.heatmap(request.args.get("page", ""), request.args.get("player") or None))
+    page, player = request.args.get("page", ""), request.args.get("player") or None
+    data = gaze_store.heatmap(page, player)
+    # which areas will be emphasised for this player next time (attention memory)
+    data["hot"] = [z["zone"] for z in gaze_store.hot_zones(player, page)] if player else []
+    return jsonify(data)
 
 @app.route("/api/gaze/export.csv")
 def gaze_export():

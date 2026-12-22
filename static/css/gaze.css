@@ -57,3 +57,37 @@
 @media (prefers-reduced-motion: reduce) {
   .answers-panel.gaze-nudge .answers, .gaze-banner { animation: none; }
 }
+
+/* 6. Attention memory: areas you stared at a lot last time -> bigger, clearer, softly glowing */
+.gaze-hot {
+  --ink-soft: #45435a;                    /* grey helper text becomes darker = easier to read */
+  --hot-glow: color-mix(in srgb, var(--purple) 32%, transparent);
+  position: relative;
+  zoom: 1.07;                             /* everything inside is a little bigger */
+  box-shadow: 0 0 0 2px var(--hot-glow), 0 0 22px 4px var(--hot-glow) !important;
+  animation: gaze-glow-in 1.8s ease-out 1, gaze-glow-breathe 4s ease-in-out 1.8s infinite;
+}
+.gaze-hot-2 { zoom: 1.13; --hot-glow: color-mix(in srgb, var(--purple) 45%, transparent); }
+.gaze-hot :is(p, span, small, label, strong, li, h2, h3) { -webkit-font-smoothing: antialiased; }
+/* the header and toolbar are packed tight: glow + clearer text, but no zoom */
+.game-header.gaze-hot, .toolbar.gaze-hot, .header-actions.gaze-hot { zoom: 1; }
+@keyframes gaze-glow-in {
+  0%   { box-shadow: 0 0 0 0 transparent; }
+  45%  { box-shadow: 0 0 0 5px var(--hot-glow), 0 0 44px 12px var(--hot-glow); }
+}
+@keyframes gaze-glow-breathe {
+  50% { box-shadow: 0 0 0 2px var(--hot-glow), 0 0 30px 8px var(--hot-glow); }
+}
+.gaze-hot-tag {
+  position: absolute; z-index: 5; top: -12px; right: 14px; padding: 3px 10px; border-radius: 99px;
+  background: var(--purple); color: #fff; font: 800 11px var(--font); white-space: nowrap; pointer-events: none;
+  zoom: 1; animation: gaze-tag 6.5s ease forwards;
+}
+@keyframes gaze-tag { 0% { opacity: 0; transform: translateY(4px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gaze-hot, .gaze-hot-tag { animation: none; } }
+/* timer: glow hugs the clock instead of a full-width box */
+.timer.gaze-hot { width: fit-content; margin-inline: auto; padding: 6px 26px 4px; border-radius: 20px; background: var(--surface); }
+/* Professional: the guide/camera float inside the canvas, so they glow but don't grow */
+.cam-overlay .gaze-hot { zoom: 1; }
+.cam-overlay .gaze-hot .guide-item { font-size: 10.5px; }
+.cam-overlay .gaze-hot .guide-item strong { font-size: 12.5px; }

@@ -67,6 +67,15 @@
     ctx.font = "700 12px Nunito, sans-serif";
     for (const z of data.layout) {
       const zx = z.x * w, zy = z.y * h, zw = z.w * w, zh = z.h * h;
+      if ((data.hot || []).includes(z.zone)) {      // glow the areas that will be emphasised
+        ctx.save();
+        ctx.shadowColor = "rgba(132, 96, 214, 0.7)";
+        ctx.shadowBlur = 18;
+        ctx.strokeStyle = "rgba(132, 96, 214, 0.9)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(zx, zy, zw, zh);
+        ctx.restore();
+      }
       ctx.fillStyle = "rgba(132, 96, 214, 0.05)";
       ctx.fillRect(zx, zy, zw, zh);
       ctx.strokeStyle = "rgba(111, 76, 196, 0.55)";
@@ -84,7 +93,8 @@
     const labels = Object.fromEntries(data.layout.map((z) => [z.zone, z.label]));
     for (const z of data.zones) {
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${labels[z.zone] || z.zone}</td><td>${z.seconds}</td>
+      const hot = (data.hot || []).includes(z.zone) ? '<span class="hm-hot" title="Shown bigger and clearer for this player next time">✨ emphasised next time</span>' : "";
+      tr.innerHTML = `<td>${labels[z.zone] || z.zone}${hot}</td><td>${z.seconds}</td>
         <td><span class="hm-bar"><i style="width:${z.percent}%"></i></span>${z.percent}%</td>`;
       zonesBody.appendChild(tr);
     }

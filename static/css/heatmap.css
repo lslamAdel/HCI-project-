@@ -32,3 +32,6 @@
 kbd { padding: 1px 6px; border-radius: 6px; border: 1px solid #d9d5e3; background: #fff; font: 700 12px var(--font); }
 
 @media (max-width: 980px) { .hm-layout { grid-template-columns: 1fr; } }
+.hm-hot { display: block; width: fit-content; margin-top: 3px; padding: 1px 7px; border-radius: 99px; background: var(--purple-tint); color: var(--purple-dark); font-size: 10.5px; font-weight: 800; }
+.hm-tip { margin: 12px 0 0; font-size: 11.5px; color: var(--ink-soft); line-height: 1.5; }
+.hm-table th, .hm-table td { padding-right: 8px; }

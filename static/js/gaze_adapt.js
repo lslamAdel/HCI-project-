@@ -7,6 +7,9 @@
 //  3. Timer         -> Under 10 s and the player hasn't glanced at it? It grows and warns them.
 //  4. Guessing      -> Staring at the drawing but not at the answers? The answers gently pulse.
 //  5. Cards/answers -> The one you look at gets a soft highlight, so a pinch confirms it.
+//  6. Attention memory -> Areas you stared at a lot last time on this screen come back
+//                      bigger, with clearer text and a soft glow (decided by the server
+//                      from your last 3 visits; fades away once you stop staring).
 (function () {
   if (!window.gaze) return;
   const player = gaze.config.player || "guest";
@@ -94,6 +97,21 @@
     focused?.classList.add("gaze-focus");
   }
   gaze.on("item-leave", () => setFocus(null));
+
+  // ---------- 6. Attention memory ----------
+  (gaze.config.hot_zones || []).forEach(({ zone, level, share }, i) => {
+    document.querySelectorAll(`[data-gaze-zone="${zone}"]`).forEach((el) => {
+      el.classList.add("gaze-hot", `gaze-hot-${level}`);
+      if (i === 0) {   // one small tag, on the most-looked-at area only
+        const tag = document.createElement("span");
+        tag.className = "gaze-hot-tag";
+        tag.textContent = "👁 Made clearer for you";
+        el.appendChild(tag);
+        setTimeout(() => tag.remove(), 6500);
+      }
+    });
+    note(`attention memory: you looked at "${zone}" ${Math.round(share * 100)}% of the time last time -> made bigger / clearer (level ${level})`);
+  });
 
   // ---------- run the rules 10x a second ----------
   gaze.on("tick", ({ zone, item, zoneSeconds, itemSeconds, totals }) => {

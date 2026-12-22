@@ -115,6 +115,45 @@ def heatmap(page, player=None):
     }
 
 
+# ---------------- attention memory (adaptive interface) ----------------
+# Areas a player stared at a lot on a screen come back bigger / clearer next time.
+# These are the main content of their screen; looking at them is expected, not a sign.
+NOT_EMPHASISED = {"canvas", "drawing", "handoff", "art", "outside", ""}
+HOT_LAST_VISITS = 3      # only the player's last 3 visits to that screen count
+HOT_MIN_SHARE = 0.15     # at least 15% of their looking time...
+HOT_MIN_SECONDS = 3.0    # ...and at least 3 seconds
+HOT_STRONG_SHARE = 0.30  # 30%+ = stronger emphasis
+
+
+def hot_zones(player, page):
+    """[{zone, seconds, share, level}] for the areas this player stared at most on this page."""
+    if not player or not page:
+        return []
+    with _lock:
+        con = _db()
+        visits = [r[0] for r in con.execute(
+            """SELECT visit FROM gaze_samples WHERE player = ? AND page = ?
+               GROUP BY visit ORDER BY MAX(t) DESC LIMIT ?""", [player, page, HOT_LAST_VISITS])]
+        rows = []
+        if visits:
+            marks = ",".join("?" * len(visits))
+            rows = con.execute(
+                f"SELECT zone, COUNT(*) FROM gaze_samples WHERE player = ? AND page = ? "
+                f"AND visit IN ({marks}) GROUP BY zone", [player, page, *visits]).fetchall()
+        con.close()
+    total = sum(n for _, n in rows)
+    if not total:
+        return []
+    hot = []
+    for zone, n in sorted(rows, key=lambda r: -r[1]):
+        seconds, share = n * SAMPLE_SECONDS, n / total
+        if zone in NOT_EMPHASISED or seconds < HOT_MIN_SECONDS or share < HOT_MIN_SHARE:
+            continue
+        hot.append({"zone": zone, "seconds": round(seconds, 1), "share": round(share, 3),
+                    "level": 2 if share >= HOT_STRONG_SHARE else 1})
+    return hot[:2]
+
+
 def filters():
     with _lock:
         con = _db()
