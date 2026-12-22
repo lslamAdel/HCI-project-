@@ -1,6 +1,7 @@
 // Adaptive interface: the game changes depending on HOW the player feels (facial expression).
 //
-//  1. Drawing: looks upset for 3 s -> offers 15 extra seconds (once per round).
+//  1. Drawing: looks upset for 3 s -> offers 15 extra seconds (once per round),
+//     and opens a bigger gesture guide with a short tip.
 //  2. Guessing, right answer: looks happy -> a little celebration.
 //  3. Guessing, wrong answer: looks upset -> an encouraging message.
 (function () {
@@ -38,6 +39,18 @@
     } catch { /* offline: just keep playing */ }
   }
 
+  // the interface itself changes: bigger gesture guide + a tip, until the round ends
+  function showHelp() {
+    const guide = $(".guide-card");
+    if (!guide) return;
+    const tip = document.createElement("p");
+    tip.className = "face-tip";
+    tip.textContent = "Tip: start with one big, simple shape. Made a mistake? Use Undo.";
+    guide.insertBefore(tip, guide.querySelector(".guide-item"));
+    document.body.classList.add("face-help");
+    note("player looks upset while drawing -> bigger gesture guide + tip");
+  }
+
   // ---------- 2 + 3. Guessing: react to the result ----------
   const box = $("#guess-box");
   let reacted = false;
@@ -46,6 +59,7 @@
     if (timer && !offered && mood === "upset" && moodSeconds >= 3
         && !document.querySelector("dialog[open]") && !$("#canvas-wrap")?.classList.contains("is-locked")) {
       offered = true;
+      showHelp();
       show(`😟 Looks tricky! <button class="face-toast-btn gesture-target" type="button" id="face-extra">Add 15 seconds</button>`, 10000);
       $("#face-extra").addEventListener("click", takeExtraTime);
       note("player looks upset while drawing -> offered extra time");

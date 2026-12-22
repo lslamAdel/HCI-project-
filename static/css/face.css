@@ -40,3 +40,10 @@
 .enroll-status[data-state="ok"] { color: #2f7d5c; }
 .enroll-status[data-state="error"] { color: #c4483b; }
 .enroll-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+
+/* drawer looks upset: bigger gesture guide + a tip */
+.face-help .guide-card { box-shadow: 0 0 0 3px var(--yellow) !important; }
+.face-help .side .guide-card .guide-item { font-size: 13px; }
+.face-help.gaze-guide-folded .guide-card .guide-item { display: flex; }
+.face-tip { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: #fff3cf; color: var(--ink); font: 800 13px var(--font); }
+.face-help .cam-overlay .cam-view { display: none; }
