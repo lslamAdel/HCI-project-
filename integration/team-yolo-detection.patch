@@ -1,0 +1,651 @@
+From 9ca621e5f52f1d6f3421e433608aa66eab310c21 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 01:45:33 +0000
+Subject: [PATCH] Add pen, pencil and eraser detection to the drawing screen
+
+Hold up a pen, pencil or eraser and the drawing tool changes. YOLO26 runs
+in its own thread on the frames gesture_service already reads, so the
+webcam is still opened only once, and only while a drawing page is open.
+
+- services/tool_service.py runs the model directly on OpenVINO (no
+  PyTorch or Ultralytics) and the game still works without it
+- Hand gestures are ignored while an object is held up, because gripping
+  a pen looks like a Pinch or a Giza
+- Casual mode gets Pencil/Pen/Eraser buttons; Professional's Fineliner
+  is now called Pen
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ea7Vd1PE1azw82UcQswdfp
+---
+ .gitattributes              |   1 +
+ README.md                   |  23 +++++
+ app.py                      |   3 +
+ requirements.txt            |   1 +
+ services/gesture_service.py |  15 +++
+ services/tool_service.py    | 195 ++++++++++++++++++++++++++++++++++++
+ static/css/draw.css         |   2 +
+ static/js/draw.js           |  17 +++-
+ static/js/site_gestures.js  |  14 ++-
+ static/js/tool_detect.js    |  41 ++++++++
+ templates/draw.html         |  13 ++-
+ tests/test_tool_service.py  |  74 ++++++++++++++
+ 12 files changed, 389 insertions(+), 10 deletions(-)
+ create mode 100644 .gitattributes
+ create mode 100644 services/tool_service.py
+ create mode 100644 static/js/tool_detect.js
+ create mode 100644 tests/test_tool_service.py
+
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..2c6317c
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1 @@
++models/** -text
+diff --git a/README.md b/README.md
+index 4c4ac8f..ff1efbb 100644
+--- a/README.md
++++ b/README.md
+@@ -31,6 +31,29 @@ Signed-in players can open **My dashboard** from the welcome menu to see their
+ completed games, opponents, scores, wins, losses, and draws. Match history is
+ stored locally in `data/player_stats.json`.
+ 
++## Pen, pencil and eraser detection (YOLO26)
++
++On the drawing screen, hold an object up to the camera to change the drawing tool.
++The model was trained on webcam clips of these three objects:
++
++| Hold up | Tool |
++|---|---|
++| Blue-capped pen | Pen |
++| Blue mechanical pencil | Pencil |
++| Dark-capped pen (stands in for the eraser) | Eraser |
++
++It shares the webcam with hand tracking: `services/gesture_service.py` hands frames to
++`services/tool_service.py`, which runs in its own thread and only while a drawing page is
++open. The result is sent to the browser inside `/api/gestures/state` and handled by
++`static/js/tool_detect.js`. Tools can still be picked by hand.
++While an object is held up, hand gestures are ignored, because gripping a pen looks like a
++Pinch or a Giza. Put it down to draw.
++
++It needs only `openvino` (in `requirements.txt`), not PyTorch or Ultralytics. Without it the
++game still runs and the camera card says "Tool detection off". The model is in
++`models/tool_detector/`. Training scripts are in
++[lslamAdel/HCI-project-](https://github.com/lslamAdel/HCI-project-).
++
+ ## Eye tracking (Phase IV)
+ 
+ Gaze tracking uses [GazeTracking](https://github.com/antoinelame/GazeTracking) (MIT licence).
+diff --git a/app.py b/app.py
+index a54cecd..cb2dbed 100644
+--- a/app.py
++++ b/app.py
+@@ -36,6 +36,7 @@ from services import player_stats
+ from services.gesture_service import gesture_service
+ from services import gaze_store
+ from services.face_service import face_service
++from services.tool_service import tool_service
+ import csv
+ import io
+ 
+@@ -294,6 +295,8 @@ def start_gesture_control():
+ 
+ @app.route("/api/gestures/state")
+ def gesture_control_state():
++    if request.args.get("tools"):      # the drawing page also wants pen/pencil/eraser detection
++        tool_service.want()
+     return jsonify(gesture_service.snapshot())
+ 
+ @app.route("/api/gestures/stop", methods=["POST"])
+diff --git a/requirements.txt b/requirements.txt
+index b656dac..016aeb6 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -3,6 +3,7 @@ bleak>=0.22
+ mediapipe==0.10.21
+ numpy>=1.26,<2
+ dollarpy>=0.1.1,<0.2
++openvino>=2025.0
+ face_recognition>=1.3
+ setuptools<81
+ deepface>=0.0.93
+diff --git a/services/gesture_service.py b/services/gesture_service.py
+index cfdd7b7..f34a34d 100644
+--- a/services/gesture_service.py
++++ b/services/gesture_service.py
+@@ -10,6 +10,7 @@ import mediapipe as mp
+ from services.gesture_classifier import GestureClassifier
+ from services.gaze_service import gaze_service
+ from services.face_service import face_service
++from services.tool_service import tool_service
+ 
+ 
+ logger = logging.getLogger(__name__)
+@@ -96,6 +97,7 @@ class GestureService:
+             state = dict(self._state)
+         state["gaze"] = gaze_service.snapshot()   # eyes travel with the hand state
+         state["face"] = face_service.snapshot()   # who + mood travel with it too
++        state["tool"] = tool_service.snapshot()   # and the pen/pencil/eraser being held up
+         return state
+ 
+     def video_stream(self):
+@@ -175,6 +177,8 @@ class GestureService:
+                     gaze_service.submit(frame.copy())
+                     # Face ID + facial expression share it too (own thread as well).
+                     face_service.submit(frame.copy())
++                    # So does pen/pencil/eraser detection (only while drawing; it copies if needed).
++                    tool_service.submit(frame)
+                     result = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                     gesture = score = x = y = None
+                     hand_detected = bool(result.multi_hand_landmarks)
+@@ -215,6 +219,17 @@ class GestureService:
+ 
+                     jpeg_frame = None
+                     if show_preview:
++                        tool = tool_service.snapshot()
++                        if tool["box"]:
++                            height, width = frame.shape[:2]
++                            left, top, right, bottom = tool["box"]
++                            cv2.rectangle(
++                                frame,
++                                (int(left * width), int(top * height)),
++                                (int(right * width), int(bottom * height)),
++                                (214, 96, 132),
++                                3,
++                            )
+                         cv2.putText(
+                             frame,
+                             gesture.replace("_", " ").upper() if gesture else "SHOW YOUR HAND",
+diff --git a/services/tool_service.py b/services/tool_service.py
+new file mode 100644
+index 0000000..583363e
+--- /dev/null
++++ b/services/tool_service.py
+@@ -0,0 +1,195 @@
++"""Pen / pencil / eraser detection (YOLO26) for the drawing screen.
++
++How it fits in (same pattern as gaze_service):
++  * The webcam is opened ONCE, by gesture_service (hand tracking).
++  * Every frame it reads is handed to tool_service.submit(frame).
++  * Detection runs in its OWN thread on the newest frame only, and only while a
++    drawing page is asking for it, so other screens don't pay for it.
++  * tool_service.snapshot() is added to /api/gestures/state as "tool".
++
++The model runs directly on OpenVINO. PyTorch and Ultralytics are not needed.
++It was trained on webcam clips of our own objects:
++  pen = blue-capped pen, pencil = blue mechanical pencil,
++  eraser = dark-capped pen (it stands in for an eraser).
++"""
++import logging
++import threading
++import time
++from pathlib import Path
++
++import cv2
++import numpy as np
++
++logger = logging.getLogger(__name__)
++
++try:
++    import openvino as ov
++    IMPORT_ERROR = None
++except Exception as exc:  # library not installed: the rest of the game still works
++    ov = None
++    IMPORT_ERROR = f"Tool detection needs OpenVINO: pip install openvino ({exc})"
++
++MODEL_FILE = Path(__file__).resolve().parent.parent / "models" / "tool_detector" / "stationery_yolo26.xml"
++CLASSES = ("pen", "pencil", "eraser")
++IMAGE_SIZE = 416        # the longest side the model sees
++MIN_CONFIDENCE = 0.2    # low, because ToolStabilizer combines several frames
++MAX_FPS = 10
++WANTED_SECONDS = 2.0    # keep running this long after a drawing page last asked
++RESULT_TIMEOUT = 1.0    # older results are not shown
++HOLDING_SCORE = 0.6     # evidence that a tool is in the hand, even if one frame misses it
++
++
++class YoloDetector:
++    """Runs the converted YOLO26 model on one BGR frame."""
++
++    def __init__(self, model_file=MODEL_FILE):
++        self._model = ov.Core().compile_model(str(model_file), "CPU", {"PERFORMANCE_HINT": "LATENCY"})
++
++    def __call__(self, frame):
++        """Best box per class: {name: (confidence, [x1, y1, x2, y2])}, boxes as 0-1 fractions."""
++        h, w = frame.shape[:2]
++        scale = IMAGE_SIZE / max(h, w)
++        new_w, new_h = round(w * scale), round(h * scale)
++        pad_w, pad_h = -new_w % 32, -new_h % 32          # the model needs multiples of 32
++        left, top = pad_w // 2, pad_h // 2
++        image = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
++        image = cv2.copyMakeBorder(image, top, pad_h - top, left, pad_w - left,
++                                   cv2.BORDER_CONSTANT, value=(114, 114, 114))
++        blob = image[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
++
++        rows = self._model(blob)[0][0]                   # 4 box values + 1 score per class
++        found = {}
++        for i, name in enumerate(CLASSES):
++            # One tool is held up at a time, so the best box per class is all we need
++            best = int(rows[4 + i].argmax())
++            confidence = float(rows[4 + i, best])
++            if confidence < MIN_CONFIDENCE or int(rows[4:, best].argmax()) != i:
++                continue
++            cx, cy, bw, bh = (float(v) for v in rows[:4, best])
++            box = [(cx - bw / 2 - left) / new_w, (cy - bh / 2 - top) / new_h,
++                   (cx + bw / 2 - left) / new_w, (cy + bh / 2 - top) / new_h]
++            found[name] = (confidence, [round(min(1.0, max(0.0, v)), 4) for v in box])
++        return found
++
++
++class ToolStabilizer:
++    """Combines several frames, so one blurry or wrong frame doesn't change the tool.
++
++    Each frame adds its confidence to the class it saw, and older evidence fades.
++    """
++
++    DECAY = 0.8          # how much evidence survives each frame
++    SWITCH_SCORE = 1.0   # evidence needed to switch (more than one frame can give)
++    LEAD = 1.4           # the winner must beat the runner-up by this factor
++    CAP = 2.0            # keeps old evidence from delaying a real change
++
++    def __init__(self):
++        self.scores = {}
++        self.active = None
++
++    def update(self, confidences):
++        faded = {t: s * self.DECAY for t, s in self.scores.items() if s * self.DECAY > 0.05}
++        self.scores = {
++            t: min(self.CAP, faded.get(t, 0.0) + confidences.get(t, 0.0))
++            for t in faded.keys() | confidences.keys()
++        }
++        if not confidences:
++            return self.active
++        ranked = sorted(self.scores.items(), key=lambda item: item[1], reverse=True)
++        tool, score = ranked[0]
++        runner_up = ranked[1][1] if len(ranked) > 1 else 0.0
++        if tool in confidences and score >= self.SWITCH_SCORE and score >= self.LEAD * runner_up:
++            self.active = tool
++        return self.active
++
++
++class ToolService:
++    def __init__(self, detector_factory=None):
++        # detector_factory lets tests use a fake detector instead of the model
++        self._factory = detector_factory or (YoloDetector if ov is not None else None)
++        self._lock = threading.Lock()
++        self._frame = None
++        self._thread = None
++        self._wanted_until = 0.0
++        self._state = {
++            "available": self._factory is not None,
++            "error": None if self._factory is not None else IMPORT_ERROR,
++            "active": None,       # the steady choice: pen | pencil | eraser
++            "seen": None,         # what is in view right now
++            "holding": False,     # a tool is in the hand, so its grip is not a hand gesture
++            "confidence": None,
++            "box": None,          # [x1, y1, x2, y2] as 0-1 fractions of the camera picture
++            "updated": 0.0,
++        }
++
++    def want(self):
++        """A drawing page is open and asking for tools."""
++        with self._lock:
++            self._wanted_until = time.monotonic() + WANTED_SECONDS
++
++    # ---- called by gesture_service for every camera frame ----
++    def submit(self, frame):
++        with self._lock:
++            if not self._state["available"] or time.monotonic() > self._wanted_until:
++                self._frame = None
++                return
++            self._frame = frame.copy()       # only the newest frame is kept
++            if self._thread is None:
++                self._thread = threading.Thread(target=self._loop, name="tool-detector", daemon=True)
++                self._thread.start()
++
++    # ---- background thread ----
++    def _loop(self):
++        try:
++            detector = self._factory()
++        except Exception as exc:
++            logger.exception("Could not start tool detection")
++            with self._lock:
++                self._state.update(available=False, error=f"Tool detection failed to start: {exc}")
++            return
++
++        stabilizer = ToolStabilizer()
++        last = 0.0
++        while True:
++            with self._lock:
++                frame, self._frame = self._frame, None
++            if frame is None:
++                time.sleep(0.01)
++                continue
++
++            started = time.monotonic()
++            if started - last > WANTED_SECONDS:
++                stabilizer = ToolStabilizer()   # a new drawing turn starts fresh
++            last = started
++            try:
++                found = detector(frame)
++            except Exception as exc:
++                logger.warning("Tool frame failed: %s", exc)
++                found = {}
++
++            active = stabilizer.update({name: conf for name, (conf, _) in found.items()})
++            seen = max(found, key=lambda name: stabilizer.scores.get(name, 0.0)) if found else None
++            with self._lock:
++                self._state.update(
++                    active=active,
++                    seen=seen,
++                    holding=max(stabilizer.scores.values(), default=0.0) >= HOLDING_SCORE,
++                    confidence=round(found[seen][0], 3) if seen else None,
++                    box=found[seen][1] if seen else None,
++                    updated=time.monotonic(),
++                )
++
++            spare = 1.0 / MAX_FPS - (time.monotonic() - started)   # don't burn the CPU
++            if spare > 0:
++                time.sleep(spare)
++
++    # ---- read by /api/gestures/state ----
++    def snapshot(self):
++        with self._lock:
++            state = dict(self._state)
++        if time.monotonic() - state.pop("updated") > RESULT_TIMEOUT:
++            state.update(active=None, seen=None, holding=False, confidence=None, box=None)
++        return state
++
++
++tool_service = ToolService()
+diff --git a/static/css/draw.css b/static/css/draw.css
+index ad31714..dfbe490 100644
+--- a/static/css/draw.css
++++ b/static/css/draw.css
+@@ -64,6 +64,7 @@
+ .cam-feed { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+ .cam-circle { width: 55%; aspect-ratio: 1; border-radius: 50%; background: #f4f1fc; }
+ .cam-live { position: absolute; left: 12px; top: 10px; display: flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--purple); z-index: 1; }
++.cam-tool { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 800; z-index: 1; }
+ .cam-live i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+ .cam-corner { position: absolute; width: 12px; height: 12px; border: 0 solid #9d8ad8; z-index: 1; }
+ .cam-corner.tl { left: 8px; top: 8px; border-width: 1.5px 0 0 1.5px; }
+@@ -131,6 +132,7 @@
+ .tool-btn:disabled { opacity: .45; cursor: default; }
+ 
+ .tools { display: flex; gap: 6px; }
++.mode-casual .tools-divider { display: none; }   /* the tools wrap to their own row */
+ .tool-chip { min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1.5px solid #e7e3ee; background: #fff; font: 700 13px var(--font); color: var(--ink); cursor: pointer; }
+ .tool-chip:hover { border-color: #cfc6e8; }
+ .tool-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+diff --git a/static/js/draw.js b/static/js/draw.js
+index 4b286be..db281e3 100644
+--- a/static/js/draw.js
++++ b/static/js/draw.js
+@@ -26,7 +26,7 @@
+   function strokeStyle(s) {
+     const base = { color: s.color, width: s.size, alpha: 1 };
+     if (s.tool === "brush") return { ...base, width: s.size * 1.9, alpha: 0.85 };
+-    if (s.tool === "fineliner") return { ...base, width: Math.max(1.5, s.size * 0.5) };
++    if (s.tool === "pen") return { ...base, width: Math.max(1.5, s.size * 0.5) };
+     if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6 };
+     return base;
+   }
+@@ -135,20 +135,26 @@
+   function choose(group, btn) {
+     document.querySelectorAll(group).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+   }
++  function setTool(name) {
++    const chip = document.querySelector(`.tool-chip[data-tool="${name}"]`);
++    if (!chip || locked || tool === name) return;
++    endStroke();                                  // the line so far keeps its old tool
++    choose(".tool-chip", chip);
++    tool = name;
++  }
+   document.querySelectorAll(".swatch").forEach((b) => {
+     if (["#e8dcc4", "#cfcfd4", "#ffffff"].includes(b.dataset.color)) b.classList.add("is-light");
+     b.addEventListener("click", () => {
+       choose(".swatch", b); color = b.dataset.color;
+       if (tool === "eraser") {                    // picking a colour means "draw again"
+-        const pencil = document.querySelector('.tool-chip[data-tool="pencil"]');
+-        if (pencil) { choose(".tool-chip", pencil); tool = "pencil"; }
++        setTool("pencil");
+       }
+     });
+   });
+   document.querySelectorAll(".size-btn").forEach((b) =>
+     b.addEventListener("click", () => { choose(".size-btn", b); size = Number(b.dataset.size); }));
+   document.querySelectorAll(".tool-chip").forEach((b) =>
+-    b.addEventListener("click", () => { choose(".tool-chip", b); tool = b.dataset.tool; }));
++    b.addEventListener("click", () => setTool(b.dataset.tool)));
+ 
+   function undo() {
+     if (locked || !strokes.length) return;
+@@ -287,6 +293,7 @@
+         open_palm: "Hand detected · Open palm",
+         pinch: "Hand detected · Pinching",
+         giza: "Hand detected · Giza",
++        holding: "Tool in hand · Put it down to draw",
+       };
+       setCamStatus("hand", labels[gesture] || "Hand detected · Hold a gesture steady");
+       if (window.handStatus) handStatus.set("hand");
+@@ -308,6 +315,8 @@
+       setCamStatus("lost", "No hand detected · Raise your hand");
+       if (window.handStatus) handStatus.set("lost");
+     },
++    setTool,                    // tool_detect.js: a pen, pencil or eraser was held up
++    getTool: () => tool,
+     undo,
+     addTime: (seconds) => timer.add(seconds),
+     clear: () => clearBtn.click(),
+diff --git a/static/js/site_gestures.js b/static/js/site_gestures.js
+index d3c226f..8a53f7e 100644
+--- a/static/js/site_gestures.js
++++ b/static/js/site_gestures.js
+@@ -72,6 +72,17 @@
+       return;
+     }
+ 
++    if (window.toolDetect?.isHolding()) {     // a pen/pencil/eraser is held up: only switch tools
++      pointer.hidden = true;
++      pointer.classList.remove("is-pinching");
++      setHover(null);
++      smoothedPosition = null;
++      setDrawingStatus("holding");
++      lastGesture = "pinch";                  // so putting it down doesn't count as a click
++      setStatus("Tool in hand · put it down to draw");
++      return;
++    }
++
+     const clientX = state.x * window.innerWidth;
+     const clientY = state.y * window.innerHeight;
+     if (smoothedPosition) {
+@@ -150,11 +161,12 @@
+   async function pollState() {
+     if (!enabled) return;
+     try {
+-      const response = await fetch("/api/gestures/state", { cache: "no-store" });
++      const response = await fetch(`/api/gestures/state${window.toolDetect ? "?tools=1" : ""}`, { cache: "no-store" });
+       if (!response.ok) throw new Error("Could not read gesture state.");
+       const state = await response.json();
+       window.gaze?.update(state.gaze);   // eye tracking rides along with the hand state
+       window.face?.update(state.face);   // so do Face ID and the facial expression
++      window.toolDetect?.update(state.tool);   // and the pen/pencil/eraser (drawing page only)
+       processState(state);
+     } catch (error) {
+       setStatus(`Gesture control error: ${error.message}`);
+diff --git a/static/js/tool_detect.js b/static/js/tool_detect.js
+new file mode 100644
+index 0000000..4eb4af8
+--- /dev/null
++++ b/static/js/tool_detect.js
+@@ -0,0 +1,41 @@
++// Tool detection: hold up a pen, pencil or eraser and the drawing tool changes.
++// site_gestures.js polls /api/gestures/state; the "tool" part of it (from
++// services/tool_service.py) comes here, like gaze.js and face.js.
++(function () {
++  if (!window.drawing) return;
++  const badge = document.getElementById("cam-tool");
++  const FORGET_AFTER_MS = 800;    // out of view this long, the same object counts as new
++  const names = { pen: "Pen", pencil: "Pencil", eraser: "Eraser" };
++  let followed = null;
++  let lastSeenAt = 0;
++  let holding = false;
++
++  function show(text) {
++    badge.hidden = !text;
++    badge.textContent = text || "";
++  }
++
++  window.toolDetect = {
++    // Gripping a pen looks like a Pinch or a Giza, so site_gestures.js ignores hand
++    // gestures while this is true. Otherwise showing a tool would scribble or pause the game.
++    isHolding: () => holding,
++    update(state) {
++      if (!state) return;
++      holding = state.holding;
++      if (!state.available) { show("Tool detection off"); badge.title = state.error || ""; return; }
++      const now = performance.now();
++      if (!state.seen) {
++        if (now - lastSeenAt > FORGET_AFTER_MS) followed = null;
++        show("");
++        return;
++      }
++      lastSeenAt = now;
++      show(`${names[state.seen]} ${Math.round(state.confidence * 100)}%`);
++      // Only follow a *new* object, so choosing a tool by hand isn't undone while one is in view.
++      if (state.seen === state.active && state.active !== followed) {
++        followed = state.active;
++        window.drawing.setTool(state.active);
++      }
++    },
++  };
++})();
+diff --git a/templates/draw.html b/templates/draw.html
+index be66c53..42278e7 100644
+--- a/templates/draw.html
++++ b/templates/draw.html
+@@ -11,6 +11,7 @@
+   <div class="cam-view">
+     <img class="cam-feed" id="cam-feed" alt="" hidden>
+     <span class="cam-live"><i></i>Live</span>
++    <span class="cam-tool" id="cam-tool" hidden></span>
+     <span class="cam-circle" aria-hidden="true"></span>
+     <i class="cam-corner tl"></i><i class="cam-corner tr"></i><i class="cam-corner bl"></i><i class="cam-corner br"></i>
+   </div>
+@@ -23,6 +24,7 @@
+   <p class="guide-title">Gesture Guide</p>
+   <div class="guide-item"><span class="guide-emoji">🤌</span><span><strong>Draw</strong>Pinch your thumb and index finger to draw.</span></div>
+   <div class="guide-item"><span class="guide-emoji">✋</span><span><strong>Move</strong>Open your palm to move the cursor.</span></div>
++  <div class="guide-item"><span class="guide-emoji">🖊️</span><span><strong>Switch tool</strong>Hold up a pen, pencil or eraser.</span></div>
+   <div class="guide-item"><span class="guide-emoji">🤙</span><span><strong>Pause</strong>Make the Giza sign: thumb and pinkie out.</span></div>
+ </div>
+ {% endmacro %}
+@@ -80,14 +82,14 @@
+         <button class="tool-btn gesture-target" id="undo-btn" type="button" disabled>{{ i.undo() }}Undo</button>
+         <button class="tool-btn danger gesture-target" id="clear-btn" type="button" disabled>{{ di.trash() }}Clear canvas</button>
+       </div>
+-      {% if pro %}
+-      <span class="divider"></span>
++      <span class="divider tools-divider"></span>
+       <div class="tools" role="group" aria-label="Drawing tool">
+         <button class="tool-chip gesture-target" type="button" data-tool="pencil" aria-pressed="true">Pencil</button>
+-        <button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>
+-        <button class="tool-chip gesture-target" type="button" data-tool="fineliner" aria-pressed="false">Fineliner</button>
++        <button class="tool-chip gesture-target" type="button" data-tool="pen" aria-pressed="false">Pen</button>
++        {% if pro %}<button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>{% endif %}
+         <button class="tool-chip gesture-target" type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
+       </div>
++      {% if pro %}
+       <button class="btn btn-primary finish-btn gesture-target" id="finish-btn" type="button">Finish drawing</button>
+       {% endif %}
+     </div>
+@@ -138,4 +140,5 @@
+ <script type="application/json" id="draw-config">{{ {"remaining": remaining, "pro": pro, "guesser": guesser} | tojson }}</script>
+ {% endblock %}
+ 
+-{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>{% endblock %}
++{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>
++<script src="{{ url_for('static', filename='js/tool_detect.js') }}"></script>{% endblock %}
+diff --git a/tests/test_tool_service.py b/tests/test_tool_service.py
+new file mode 100644
+index 0000000..fcf5ced
+--- /dev/null
++++ b/tests/test_tool_service.py
+@@ -0,0 +1,74 @@
++import time
++import unittest
++
++import numpy as np
++
++import app as skribble
++from services import tool_service as tools
++
++FRAME = np.zeros((480, 640, 3), np.uint8)
++
++
++def wait_for(check, seconds=3):
++    end = time.monotonic() + seconds
++    while time.monotonic() < end:
++        if check():
++            return True
++        time.sleep(0.02)
++    return False
++
++
++class ToolStabilizerTests(unittest.TestCase):
++    def test_one_wrong_frame_does_not_change_the_tool(self):
++        stabilizer = tools.ToolStabilizer()
++        self.assertIsNone(stabilizer.update({"pen": 0.9}))
++        self.assertEqual(stabilizer.update({"pen": 0.9}), "pen")
++        self.assertEqual(stabilizer.update({"eraser": 0.8}), "pen")
++        for _ in range(4):
++            active = stabilizer.update({"eraser": 0.8})
++        self.assertEqual(active, "eraser")
++
++    def test_faint_background_blips_pick_nothing(self):
++        stabilizer = tools.ToolStabilizer()
++        for seen in ({"pen": 0.25}, {}, {}, {"pencil": 0.3}, {}, {"pen": 0.25}):
++            stabilizer.update(seen)
++        self.assertIsNone(stabilizer.active)
++
++
++class ToolServiceTests(unittest.TestCase):
++    def test_runs_only_while_a_drawing_page_asks(self):
++        service = tools.ToolService(lambda: lambda frame: {"eraser": (0.9, [0.1, 0.1, 0.4, 0.6])})
++        service.submit(FRAME)
++        self.assertIsNone(service._thread)
++
++        def eraser_active():
++            service.want()
++            service.submit(FRAME)
++            return service.snapshot()["active"] == "eraser"
++
++        self.assertTrue(wait_for(eraser_active))
++        self.assertEqual(service.snapshot()["box"], [0.1, 0.1, 0.4, 0.6])
++        self.assertTrue(service.snapshot()["holding"])
++
++    def test_a_broken_model_is_reported_and_does_not_crash(self):
++        def broken():
++            raise RuntimeError("no model")
++
++        service = tools.ToolService(broken)
++        service.want()
++        with self.assertLogs(tools.logger, "ERROR"):
++            service.submit(FRAME)
++            self.assertTrue(wait_for(lambda: not service.snapshot()["available"]))
++        self.assertIn("no model", service.snapshot()["error"])
++
++    def test_state_endpoint_includes_the_tool(self):
++        state = skribble.app.test_client().get("/api/gestures/state?tools=1").get_json()
++        self.assertIn("active", state["tool"])
++
++    @unittest.skipIf(tools.ov is None, "openvino is not installed")
++    def test_bundled_model_loads_and_ignores_an_empty_picture(self):
++        self.assertEqual(tools.YoloDetector()(FRAME), {})
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+

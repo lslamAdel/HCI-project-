@@ -1,1 +1,2 @@
 models/** -text
+integration/*.patch -text
