@@ -9,6 +9,8 @@
   const stage = document.getElementById("hm-stage");
   const zonesBody = document.getElementById("hm-zones");
   const note = document.getElementById("hm-note");
+  const reportEl = document.getElementById("hm-report-data");
+  const reportData = reportEl ? JSON.parse(reportEl.textContent) : null;
 
   // colour ramp: transparent -> blue -> green -> yellow -> red
   const ramp = (() => {
@@ -104,6 +106,13 @@
 
   let last = null;
   async function load() {
+    if (reportData) {
+      last = reportData[pageSel.value]?.[playerSel.value] || {
+        points: [], zones: [], layout: [], size: [1440, 900], hot: [],
+      };
+      draw(last);
+      return;
+    }
     const q = new URLSearchParams({ page: pageSel.value, player: playerSel.value });
     const res = await fetch(`/api/gaze/heatmap?${q}`, { cache: "no-store" });
     last = await res.json();

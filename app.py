@@ -8,6 +8,7 @@ import re
 import secrets
 import time
 import uuid
+import webbrowser
 from functools import wraps
 from pathlib import Path
 
@@ -45,6 +46,7 @@ app.jinja_env.globals["word_icon"] = lambda word: Markup(word_icons.svg(word))
 ADMIN_PLAYER_ID = "mostafa"
 ADMIN_PLAYER_NAME = "Mostafa"
 SECRET_FILE = Path(__file__).parent / "data" / "session_secret.key"
+GAZE_REPORT_FILE = Path(__file__).parent / "data" / "gaze_heatmap_report.html"
 
 
 def load_secret_key():
@@ -376,6 +378,31 @@ def gaze_samples():
 def heatmap():
     pages, people = gaze_store.filters()
     return render_template("heatmap.html", pages=pages, people=people)
+
+
+def write_offline_gaze_report():
+    pages, people = gaze_store.filters()
+    report_data = {}
+    for page in pages:
+        report_data[page] = {"": gaze_store.heatmap(page)}
+        for person in people:
+            if not person:
+                continue
+            data = gaze_store.heatmap(page, person)
+            data["hot"] = [zone["zone"] for zone in gaze_store.hot_zones(person, page)]
+            report_data[page][person] = data
+
+    GAZE_REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with app.test_request_context("/"):
+        report_html = render_template(
+            "heatmap_offline.html",
+            pages=pages,
+            people=people,
+            report_data=report_data,
+        )
+    GAZE_REPORT_FILE.write_text(report_html, encoding="utf-8")
+    return GAZE_REPORT_FILE
+
 
 @app.route("/api/gaze/heatmap")
 def gaze_heatmap_data():
@@ -1039,4 +1066,10 @@ def admin_logout():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    try:
+        app.run(debug=True)
+    finally:
+        report_file = write_offline_gaze_report().resolve()
+        print(f"Gaze heatmap report saved to {report_file}")
+        if not webbrowser.open(report_file.as_uri()):
+            print("Open the report file above in a browser to view the heatmap.")

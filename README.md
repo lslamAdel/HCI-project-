@@ -54,7 +54,10 @@ pip install -e ..\GazeTracking
 - **Calibrate:** Game Setup → "Eye tracking: … calibrate", or click the 👁 chip at the
   bottom of any screen. Each player follows a dot to 5 spots (about 10 s).
 - **Heatmap:** `http://127.0.0.1:5000/heatmap` (also linked from the results screen).
-  "Download CSV" exports seconds-per-area for every visit, for the experiments / ANOVA.
+  When you stop the Flask program, it saves and opens an offline heatmap report at
+  `data/gaze_heatmap_report.html`. This report can be viewed after the server is closed.
+  "Download CSV" on the live heatmap exports seconds-per-area for every visit, for the
+  experiments / ANOVA.
 - **Keys:** `G` shows/hides the gaze dot. `Shift+G` makes the mouse act as your eyes
   (testing without a camera).
 
