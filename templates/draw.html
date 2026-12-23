@@ -11,6 +11,7 @@
   <div class="cam-view">
     <img class="cam-feed" id="cam-feed" alt="" hidden>
     <span class="cam-live"><i></i>Live</span>
+    <span class="cam-tool" id="cam-tool" hidden></span>
     <span class="cam-circle" aria-hidden="true"></span>
     <i class="cam-corner tl"></i><i class="cam-corner tr"></i><i class="cam-corner bl"></i><i class="cam-corner br"></i>
   </div>
@@ -23,6 +24,7 @@
   <p class="guide-title">Gesture Guide</p>
   <div class="guide-item"><span class="guide-emoji">🤌</span><span><strong>Draw</strong>Pinch your thumb and index finger to draw.</span></div>
   <div class="guide-item"><span class="guide-emoji">✋</span><span><strong>Move</strong>Open your palm to move the cursor.</span></div>
+  <div class="guide-item"><span class="guide-emoji">🖊️</span><span><strong>Switch tool</strong>Hold up a pen, pencil or eraser.</span></div>
   <div class="guide-item"><span class="guide-emoji">🤙</span><span><strong>Pause</strong>Make the Giza sign: thumb and pinkie out.</span></div>
 </div>
 {% endmacro %}
@@ -80,14 +82,14 @@
         <button class="tool-btn gesture-target" id="undo-btn" type="button" disabled>{{ i.undo() }}Undo</button>
         <button class="tool-btn danger gesture-target" id="clear-btn" type="button" disabled>{{ di.trash() }}Clear canvas</button>
       </div>
-      {% if pro %}
-      <span class="divider"></span>
+      <span class="divider tools-divider"></span>
       <div class="tools" role="group" aria-label="Drawing tool">
         <button class="tool-chip gesture-target" type="button" data-tool="pencil" aria-pressed="true">Pencil</button>
-        <button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>
-        <button class="tool-chip gesture-target" type="button" data-tool="fineliner" aria-pressed="false">Fineliner</button>
+        <button class="tool-chip gesture-target" type="button" data-tool="pen" aria-pressed="false">Pen</button>
+        {% if pro %}<button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>{% endif %}
         <button class="tool-chip gesture-target" type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
       </div>
+      {% if pro %}
       <button class="btn btn-primary finish-btn gesture-target" id="finish-btn" type="button">Finish drawing</button>
       {% endif %}
     </div>
@@ -138,4 +140,5 @@
 <script type="application/json" id="draw-config">{{ {"remaining": remaining, "pro": pro, "guesser": guesser} | tojson }}</script>
 {% endblock %}
 
-{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>{% endblock %}
+{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tool_detect.js') }}"></script>{% endblock %}

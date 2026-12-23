@@ -72,6 +72,17 @@
       return;
     }
 
+    if (window.toolDetect?.isHolding()) {     // a pen/pencil/eraser is held up: only switch tools
+      pointer.hidden = true;
+      pointer.classList.remove("is-pinching");
+      setHover(null);
+      smoothedPosition = null;
+      setDrawingStatus("holding");
+      lastGesture = "pinch";                  // so putting it down doesn't count as a click
+      setStatus("Tool in hand · put it down to draw");
+      return;
+    }
+
     const clientX = state.x * window.innerWidth;
     const clientY = state.y * window.innerHeight;
     if (smoothedPosition) {
@@ -150,11 +161,12 @@
   async function pollState() {
     if (!enabled) return;
     try {
-      const response = await fetch("/api/gestures/state", { cache: "no-store" });
+      const response = await fetch(`/api/gestures/state${window.toolDetect ? "?tools=1" : ""}`, { cache: "no-store" });
       if (!response.ok) throw new Error("Could not read gesture state.");
       const state = await response.json();
       window.gaze?.update(state.gaze);   // eye tracking rides along with the hand state
       window.face?.update(state.face);   // so do Face ID and the facial expression
+      window.toolDetect?.update(state.tool);   // and the pen/pencil/eraser (drawing page only)
       processState(state);
     } catch (error) {
       setStatus(`Gesture control error: ${error.message}`);

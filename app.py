@@ -36,6 +36,7 @@ from services import player_stats
 from services.gesture_service import gesture_service
 from services import gaze_store
 from services.face_service import face_service
+from services.tool_service import tool_service
 import csv
 import io
 
@@ -294,6 +295,8 @@ def start_gesture_control():
 
 @app.route("/api/gestures/state")
 def gesture_control_state():
+    if request.args.get("tools"):      # the drawing page also wants pen/pencil/eraser detection
+        tool_service.want()
     return jsonify(gesture_service.snapshot())
 
 @app.route("/api/gestures/stop", methods=["POST"])

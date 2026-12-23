@@ -10,6 +10,7 @@ import mediapipe as mp
 from services.gesture_classifier import GestureClassifier
 from services.gaze_service import gaze_service
 from services.face_service import face_service
+from services.tool_service import tool_service
 
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,7 @@ class GestureService:
             state = dict(self._state)
         state["gaze"] = gaze_service.snapshot()   # eyes travel with the hand state
         state["face"] = face_service.snapshot()   # who + mood travel with it too
+        state["tool"] = tool_service.snapshot()   # and the pen/pencil/eraser being held up
         return state
 
     def video_stream(self):
@@ -175,6 +177,8 @@ class GestureService:
                     gaze_service.submit(frame.copy())
                     # Face ID + facial expression share it too (own thread as well).
                     face_service.submit(frame.copy())
+                    # So does pen/pencil/eraser detection (only while drawing; it copies if needed).
+                    tool_service.submit(frame)
                     result = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                     gesture = score = x = y = None
                     hand_detected = bool(result.multi_hand_landmarks)
@@ -215,6 +219,17 @@ class GestureService:
 
                     jpeg_frame = None
                     if show_preview:
+                        tool = tool_service.snapshot()
+                        if tool["box"]:
+                            height, width = frame.shape[:2]
+                            left, top, right, bottom = tool["box"]
+                            cv2.rectangle(
+                                frame,
+                                (int(left * width), int(top * height)),
+                                (int(right * width), int(bottom * height)),
+                                (214, 96, 132),
+                                3,
+                            )
                         cv2.putText(
                             frame,
                             gesture.replace("_", " ").upper() if gesture else "SHOW YOUR HAND",

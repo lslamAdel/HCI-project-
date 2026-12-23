@@ -31,6 +31,29 @@ Signed-in players can open **My dashboard** from the welcome menu to see their
 completed games, opponents, scores, wins, losses, and draws. Match history is
 stored locally in `data/player_stats.json`.
 
+## Pen, pencil and eraser detection (YOLO26)
+
+On the drawing screen, hold an object up to the camera to change the drawing tool.
+The model was trained on webcam clips of these three objects:
+
+| Hold up | Tool |
+|---|---|
+| Blue-capped pen | Pen |
+| Blue mechanical pencil | Pencil |
+| Dark-capped pen (stands in for the eraser) | Eraser |
+
+It shares the webcam with hand tracking: `services/gesture_service.py` hands frames to
+`services/tool_service.py`, which runs in its own thread and only while a drawing page is
+open. The result is sent to the browser inside `/api/gestures/state` and handled by
+`static/js/tool_detect.js`. Tools can still be picked by hand.
+While an object is held up, hand gestures are ignored, because gripping a pen looks like a
+Pinch or a Giza. Put it down to draw.
+
+It needs only `openvino` (in `requirements.txt`), not PyTorch or Ultralytics. Without it the
+game still runs and the camera card says "Tool detection off". The model is in
+`models/tool_detector/`. Training scripts are in
+[lslamAdel/HCI-project-](https://github.com/lslamAdel/HCI-project-).
+
 ## Eye tracking (Phase IV)
 
 Gaze tracking uses [GazeTracking](https://github.com/antoinelame/GazeTracking) (MIT licence).

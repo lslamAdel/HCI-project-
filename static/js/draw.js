@@ -26,7 +26,7 @@
   function strokeStyle(s) {
     const base = { color: s.color, width: s.size, alpha: 1 };
     if (s.tool === "brush") return { ...base, width: s.size * 1.9, alpha: 0.85 };
-    if (s.tool === "fineliner") return { ...base, width: Math.max(1.5, s.size * 0.5) };
+    if (s.tool === "pen") return { ...base, width: Math.max(1.5, s.size * 0.5) };
     if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6 };
     return base;
   }
@@ -135,20 +135,26 @@
   function choose(group, btn) {
     document.querySelectorAll(group).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
   }
+  function setTool(name) {
+    const chip = document.querySelector(`.tool-chip[data-tool="${name}"]`);
+    if (!chip || locked || tool === name) return;
+    endStroke();                                  // the line so far keeps its old tool
+    choose(".tool-chip", chip);
+    tool = name;
+  }
   document.querySelectorAll(".swatch").forEach((b) => {
     if (["#e8dcc4", "#cfcfd4", "#ffffff"].includes(b.dataset.color)) b.classList.add("is-light");
     b.addEventListener("click", () => {
       choose(".swatch", b); color = b.dataset.color;
       if (tool === "eraser") {                    // picking a colour means "draw again"
-        const pencil = document.querySelector('.tool-chip[data-tool="pencil"]');
-        if (pencil) { choose(".tool-chip", pencil); tool = "pencil"; }
+        setTool("pencil");
       }
     });
   });
   document.querySelectorAll(".size-btn").forEach((b) =>
     b.addEventListener("click", () => { choose(".size-btn", b); size = Number(b.dataset.size); }));
   document.querySelectorAll(".tool-chip").forEach((b) =>
-    b.addEventListener("click", () => { choose(".tool-chip", b); tool = b.dataset.tool; }));
+    b.addEventListener("click", () => setTool(b.dataset.tool)));
 
   function undo() {
     if (locked || !strokes.length) return;
@@ -287,6 +293,7 @@
         open_palm: "Hand detected · Open palm",
         pinch: "Hand detected · Pinching",
         giza: "Hand detected · Giza",
+        holding: "Tool in hand · Put it down to draw",
       };
       setCamStatus("hand", labels[gesture] || "Hand detected · Hold a gesture steady");
       if (window.handStatus) handStatus.set("hand");
@@ -308,6 +315,8 @@
       setCamStatus("lost", "No hand detected · Raise your hand");
       if (window.handStatus) handStatus.set("lost");
     },
+    setTool,                    // tool_detect.js: a pen, pencil or eraser was held up
+    getTool: () => tool,
     undo,
     addTime: (seconds) => timer.add(seconds),
     clear: () => clearBtn.click(),
