@@ -29,10 +29,11 @@ python detect_tools.py --source path/to/desk.jpg --save annotated.jpg --no-show
 
 ## Fine-Tuning on Your Own Pens, Pencils, and Erasers
 
-Two fine-tuned checkpoints are bundled in `models/`:
+Three fine-tuned checkpoints are bundled in `models/`. Choose another one with `YOLO26_WEIGHTS=models/<file>`.
 
-- `stationery_yolo26.pt`: YOLO26-Nano, used by the game. It handles a moving, hand-held object at least as well as the larger model, at half the cost.
-- `stationery_yolo26s.pt`: YOLO26-Small, slightly better on still photos. To use it, set `YOLO26_WEIGHTS=models/stationery_yolo26s.pt`.
+- `stationery_yolo26.pt`: YOLO26-Nano, used by the game. Also trained on webcam clips of our own two pens and blue mechanical pencil, so it works best with those.
+- `stationery_yolo26_general.pt`: YOLO26-Nano trained only on public photos. Try it with other pens, pencils, or erasers.
+- `stationery_yolo26s.pt`: YOLO26-Small trained only on public photos. Slightly better on still photos, but slower.
 
 Models run through OpenVINO, about 3x faster than PyTorch on a CPU. The first start converts the model (a few seconds) and caches it in `models/.openvino/`. Set `YOLO26_BACKEND=torch` to turn this off.
 
