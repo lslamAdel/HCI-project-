@@ -31,7 +31,7 @@ python detect_tools.py --source path/to/desk.jpg --save annotated.jpg --no-show
 
 Three fine-tuned checkpoints are bundled in `models/`. Choose another one with `YOLO26_WEIGHTS=models/<file>`.
 
-- `stationery_yolo26.pt`: YOLO26-Nano, used by the game. Also trained on webcam clips of our own two pens and blue mechanical pencil, so it works best with those.
+- `stationery_yolo26.pt`: YOLO26-Nano, used by the game and trained on webcam clips of our own objects: a **blue-capped pen** (Pen), a **blue mechanical pencil** (Pencil), and a **dark-capped pen that stands in for the eraser** (Eraser). Other dark pens may therefore count as an eraser.
 - `stationery_yolo26_general.pt`: YOLO26-Nano trained only on public photos. Try it with other pens, pencils, or erasers.
 - `stationery_yolo26s.pt`: YOLO26-Small trained only on public photos. Slightly better on still photos, but slower.
 
