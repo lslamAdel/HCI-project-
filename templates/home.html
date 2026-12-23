@@ -7,6 +7,10 @@
     <details class="user-menu">
       <summary class="welcome-pill gesture-target"><span class="avatar"></span>Welcome, {{ username }}<span class="caret" aria-hidden="true"></span></summary>
       <div class="user-menu-panel">
+        <a class="user-menu-item gesture-target" href="{{ url_for('player_dashboard') }}">My dashboard</a>
+        {% if is_admin %}
+        <a class="user-menu-item gesture-target" href="{{ url_for('admin_dashboard') }}">Admin console</a>
+        {% endif %}
         <form method="post" action="{{ url_for('logout') }}"
               data-confirm="Log out?"
               data-confirm-eyebrow="Leaving so soon?"
@@ -20,6 +24,9 @@
   {% else %}
     <a class="btn btn-outline btn-sm gesture-target" href="{{ url_for('login') }}">{{ i.user() }}Log In</a>
   {% endif %}
+  {% if not is_admin %}
+  <a class="btn btn-outline btn-sm gesture-target" href="{{ url_for('admin_login') }}">Admin</a>
+  {% endif %}
   <a class="icon-btn gesture-target" href="{{ url_for('settings') }}" aria-label="Settings">{{ i.gear() }}</a>
 {% endblock %}
 
@@ -27,7 +34,7 @@
 <div class="page-corner tr dots deco"><i></i><i></i><i></i></div>
 
 <main class="container hero">
-  <section class="hero-copy">
+  <section class="hero-copy" data-gaze-zone="menu" data-gaze-label="Menu">
     <h1>Let's Skribble!</h1>
     <p class="tagline">Draw it. Guess it. Laugh about it.
       <span>{{ i.squiggle(44) }}</span></p>
@@ -36,10 +43,10 @@
       <a class="btn btn-primary gesture-target" href="{{ url_for('setup') }}">{{ i.play() }}Play Now</a>
       <a class="btn btn-outline gesture-target" href="{{ url_for('how_to_play') }}">{{ i.hand() }}How to Play</a>
     </div>
-    <p class="gesture-hint">{{ i.hand() }}Move your hand to a button. Pinch to select.</p>
+    <p class="gesture-hint">{{ i.hand() }}Open palm to move · Pinch to select · Giza to pause</p>
   </section>
 
-  <section class="hero-art" aria-hidden="true">
+  <section class="hero-art" aria-hidden="true" data-gaze-zone="art" data-gaze-label="Illustration">
     <div class="ring">
       <div class="ring-inner">
         {{ i.flower() }}

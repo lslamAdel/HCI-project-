@@ -11,7 +11,7 @@
     <h1>{{ "It's a tie!" if tie else winner ~ ' wins!' }}</h1>
     <p class="over-sub">{{ 'Great minds draw alike.' if tie else 'What a game! Thanks for drawing and guessing together.' }}</p>
 
-    <div class="scores">
+    <div class="scores" data-gaze-zone="scores" data-gaze-label="Scores">
       {% for name, score in results %}
       <div class="score-card {{ 'is-winner' if (name == winner and not tie) }}">
         {% if name == winner and not tie %}<span class="crown" aria-hidden="true">👑</span>{% endif %}
@@ -22,12 +22,13 @@
       {% endfor %}
     </div>
 
-    <div class="over-actions">
+    <div class="over-actions" data-gaze-zone="actions" data-gaze-label="Buttons">
       <form method="post" action="{{ url_for('play_again') }}">
         <button class="btn btn-primary gesture-target" type="submit">{{ i.play() }}Play Again</button>
       </form>
       <a class="btn btn-outline gesture-target" href="{{ url_for('home') }}">Back to Home</a>
     </div>
+    <p class="over-note"><a class="auth-link" href="{{ url_for('heatmap') }}">👁 See where you both looked (gaze heatmap)</a></p>
     <p class="over-note">Play Again takes you back to Game Setup, with your last choices already picked.</p>
   </section>
 </main>

@@ -1,53 +1,111 @@
-# Skribble — HCI Project (with YOLO26 Tool Detection)
+# HCI Project — Skribble
 
-Couch co-op drawing & guessing game powered by **Flask** and **Ultralytics YOLO26** object detection.
-On the Drawing screen, holding up a physical **pen**, **pencil**, or **eraser** to the camera automatically detects the item using a fine-tuned closed-set **YOLO26** model (`models/stationery_yolo26.pt`), displays live bounding boxes on the camera preview, and switches your active drawing tool (`Pen`, `Pencil`, or `Eraser`).
+## Run locally
 
-## Quick Start
+Install the requirements in the project's Python environment, then start Flask:
 
-```bash
-pip install -r requirements.txt
-python app.py
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
 ```
 
-Then open `http://127.0.0.1:5000`:
-1. Sign in via Bluetooth (or toggle a simulated nearby phone on `/login` in debug mode).
-2. Choose **Casual** or **Professional** difficulty on `/setup` and start a round.
-3. On `/game/draw`, allow webcam access (or click **Photo** on the **YOLO26 Tool Cam** card to test with a still photo) and hold up a **pen**, **pencil**, or **eraser** to switch tools automatically.
+Open `http://127.0.0.1:5000` and gesture recognition starts automatically. Allow
+the local app to access the webcam. Gesture recognition runs on the computer running Flask; the
+camera frames are not sent to an external service. Keep `gesture_dataset.json` in
+the project root so DollarPy can load the saved templates. The camera preview
+appears on the drawing page only.
 
-## Standalone YOLO26 CLI (`detect_tools.py`)
+## Gestures
 
-You can also test the fine-tuned YOLO26 model directly from the terminal on a webcam or image file:
+- **Open palm** moves the on-screen pointer.
+- **Pinch** selects the control under the pointer; on the drawing canvas, pinch
+  and move to draw.
+- **Giza** (fist with thumb and pinkie pointing outward) pauses an active game.
+  Open your palm to resume.
+- The same pointer and pinch navigation work in the admin console.
 
-```bash
-# Live webcam window
-python detect_tools.py --source 0
+Mouse and touch controls remain available. If the browser disconnects, the
+camera service stops after a short idle timeout.
 
-# Single image file
-python detect_tools.py --source path/to/desk.jpg --save annotated.jpg --no-show
+Signed-in players can open **My dashboard** from the welcome menu to see their
+completed games, opponents, scores, wins, losses, and draws. Match history is
+stored locally in `data/player_stats.json`.
+
+## Pen, pencil and eraser detection (YOLO26)
+
+On the drawing screen, hold an object up to the camera to change the drawing tool.
+The model was trained on webcam clips of these three objects:
+
+| Hold up | Tool |
+|---|---|
+| Blue-capped pen | Pen |
+| Blue mechanical pencil | Pencil |
+| Dark-capped pen (stands in for the eraser) | Eraser |
+
+It shares the webcam with hand tracking: `services/gesture_service.py` hands frames to
+`services/tool_service.py`, which runs in its own thread and only while a drawing page is
+open. The result is sent to the browser inside `/api/gestures/state` and handled by
+`static/js/tool_detect.js`. Tools can still be picked by hand.
+While an object is held up, hand gestures are ignored, because gripping a pen looks like a
+Pinch or a Giza. Put it down to draw.
+
+It needs only `openvino` (in `requirements.txt`), not PyTorch or Ultralytics. Without it the
+game still runs and the camera card says "Tool detection off". The model is in
+`models/tool_detector/`.
+
+**Retraining (optional).** Use a separate environment, because these packages can clash with the
+game's:
+
+```powershell
+python -m pip install -r requirements-training.txt
+python scripts/build_dataset.py            # public pen/pencil/eraser photos
+python scripts/add_webcam_samples.py       # webcam-style versions of them
+python scripts/collect_custom_samples.py   # your own objects, from your webcam
+python scripts/train_yolo26.py --model models/stationery_yolo26.pt --freeze 0 --epochs 40 --imgsz 416 --patience 40
 ```
 
-## Fine-Tuning on Your Own Pens, Pencils, and Erasers
+`python detect_tools.py --source 0` tries a trained model on the webcam without the game. The
+trainable weights are in `models/*.pt`: `stationery_yolo26.pt` (our objects),
+`stationery_yolo26_general.pt` and `stationery_yolo26s.pt` (public photos only). The game itself
+uses the converted copy in `models/tool_detector/`, so convert a retrained model with
+`yolo export model=models/stationery_yolo26.pt format=openvino imgsz=416 dynamic=True` and copy the
+`.xml` and `.bin` files there.
 
-Three fine-tuned checkpoints are bundled in `models/`. Choose another one with `YOLO26_WEIGHTS=models/<file>`.
+## Eye tracking (Phase IV)
 
-- `stationery_yolo26.pt`: YOLO26-Nano, used by the game and trained on webcam clips of our own objects: a **blue-capped pen** (Pen), a **blue mechanical pencil** (Pencil), and a **dark-capped pen that stands in for the eraser** (Eraser). Other dark pens may therefore count as an eraser.
-- `stationery_yolo26_general.pt`: YOLO26-Nano trained only on public photos. Try it with other pens, pencils, or erasers.
-- `stationery_yolo26s.pt`: YOLO26-Small trained only on public photos. Slightly better on still photos, but slower.
+Gaze tracking uses [GazeTracking](https://github.com/antoinelame/GazeTracking) (MIT licence).
+It shares the webcam with hand tracking: `services/gesture_service.py` hands every
+frame to `services/gaze_service.py`, which runs in its own thread so the hand pointer
+stays smooth. The eye position is sent to the browser inside `/api/gestures/state`.
 
-Models run through OpenVINO, about 3x faster than PyTorch on a CPU. The first start converts the model (a few seconds) and caches it in `models/.openvino/`. Set `YOLO26_BACKEND=torch` to turn this off.
+**Setup (once per laptop):** clone GazeTracking next to this project and install it
+into this project's `.venv`:
 
-If you want to rebuild the open-source dataset or add samples of your own specific stationery:
-
-```bash
-# 1. (Optional) Rebuild the base 3-class pen/pencil/eraser dataset
-python scripts/build_dataset.py
-
-# 2. (Optional) Capture 15-20 webcam boxes of your own pen, pencil, and eraser
-python scripts/collect_custom_samples.py
-
-# 3. Fine-tune (uses an NVIDIA GPU if there is one); saves to models/stationery_yolo26.pt
-python scripts/train_yolo26.py --model yolo26s.pt --freeze 0 --epochs 60 --imgsz 512 --patience 60
-# Or the faster YOLO26-Nano model:
-python scripts/train_yolo26.py --model yolo26n.pt --freeze 0 --epochs 40 --imgsz 416 --patience 40
+```powershell
+cd C:\Projects
+git clone https://github.com/antoinelame/GazeTracking.git
+cd HCI-project-
+.\.venv\Scripts\activate
+pip install -e ..\GazeTracking
 ```
+
+**Using it**
+
+- **Calibrate:** Game Setup → "Eye tracking: … calibrate", or click the 👁 chip at the
+  bottom of any screen. Each player follows a dot to 5 spots (about 10 s).
+- **Heatmap:** `http://127.0.0.1:5000/heatmap` (also linked from the results screen).
+  When you stop the Flask program, it saves and opens an offline heatmap report at
+  `data/gaze_heatmap_report.html`. This report can be viewed after the server is closed.
+  "Download CSV" on the live heatmap exports seconds-per-area for every visit, for the
+  experiments / ANOVA.
+- **Keys:** `G` shows/hides the gaze dot. `Shift+G` makes the mouse act as your eyes
+  (testing without a camera).
+
+**Adaptive interface** (`static/js/gaze_adapt.js`)
+
+1. Look away while drawing → the game pauses so no time is lost. Elsewhere → a reminder banner.
+2. Keep checking the gesture guide → it grows and starts big next round (novice).
+   Never look at it → it folds away to give the canvas room (expert).
+3. Under 10 s left and you haven't looked at the timer → the timer grows and says "hurry!".
+4. Guessing: staring at the drawing but never at the answers → the answers pulse.
+5. The word card / answer you're looking at gets a soft highlight, so a pinch confirms it.

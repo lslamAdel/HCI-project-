@@ -2,6 +2,18 @@
 __pycache__/
 *.pyc
 data/accounts.json
+data/drawings/
+# gaze data stays on each laptop (export the CSV for the report)
+data/gaze.db
+data/gaze_calibration.json
+data/gaze_heatmap_report.html
+# faces stay on each laptop (privacy)
+data/faces.json
+data/admin_config.json
+data/session_secret.key
+data/player_stats.json
+.venv-face/
+# YOLO training files (large, rebuilt by the scripts)
 datasets/stationery/
 datasets/.cache/
 runs/

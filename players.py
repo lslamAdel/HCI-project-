@@ -11,14 +11,13 @@ Replace the placeholder addresses below with your team's real ones.
 tone = avatar colour: yellow, blue, green, pink, purple, coral
 """
 
-PLAYERS = [
-    {"id": "farah",   "name": "Farah",   "bt_address": "00:00:00:00:00:01", "tone": "yellow"},
-    {"id": "omar",    "name": "Omar",    "bt_address": "00:00:00:00:00:02", "tone": "blue"},
-    {"id": "mostafa", "name": "Mostafa", "bt_address": "00:00:00:00:00:03", "tone": "green"},
-    {"id": "raneen",  "name": "Raneen",  "bt_address": "00:00:00:00:00:04", "tone": "pink"},
-    {"id": "shahd",   "name": "Shahd",   "bt_address": "00:00:00:00:00:05", "tone": "purple"},
-    {"id": "islam",   "name": "Islam",   "bt_address": "00:00:00:00:00:06", "tone": "coral"},
-]
+from services.admin_store import DEFAULT_CONFIG, get_players
+
+PLAYERS = DEFAULT_CONFIG["players"]
+
+
+def all_players():
+    return get_players()
 
 
 def normalize(address):
@@ -27,13 +26,13 @@ def normalize(address):
 
 
 def by_id(player_id):
-    return next((p for p in PLAYERS if p["id"] == player_id), None)
+    return next((p for p in all_players() if p["id"] == player_id), None)
 
 
 def by_name(name):
-    return next((p for p in PLAYERS if p["name"] == name), None)
+    return next((p for p in all_players() if p["name"] == name), None)
 
 
 def by_address(address):
     address = normalize(address)
-    return next((p for p in PLAYERS if normalize(p["bt_address"]) == address), None)
+    return next((p for p in all_players() if normalize(p["bt_address"]) == address), None)

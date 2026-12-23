@@ -1,0 +1,44 @@
+.gesture-status {
+  position: fixed;
+  z-index: 1100;
+  top: 0.55rem;
+  left: 50%;
+  max-width: calc(100vw - 2rem);
+  padding: 0.35rem 0.7rem;
+  border: 1px solid rgba(37, 48, 62, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0.2rem 0.8rem rgba(26, 35, 48, 0.12);
+  color: #475569;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  transform: translateX(-50%);
+}
+
+.gesture-pointer {
+  position: fixed;
+  z-index: 999;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #ef5965;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.gesture-pointer.is-pinching {
+  width: 1.6rem;
+  height: 1.6rem;
+  background: #f5b942;
+}
+
+.gesture-hover {
+  outline: 3px solid #ef5965 !important;
+  outline-offset: 3px;
+}

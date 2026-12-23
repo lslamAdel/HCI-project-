@@ -45,9 +45,10 @@ ICONS = {
 
 
 def svg(word):
-    """Full <svg> markup for a word (empty string if there's no icon)."""
-    inner = ICONS.get(word)
-    if not inner:
-        return ""
+    """Return a word icon, using a generic illustration for admin-added words."""
+    inner = ICONS.get(word) or (
+        '<rect x="4" y="4" width="16" height="16" rx="3"/>'
+        '<path d="m7 16 3-3 2 2 3-4 3 5"/>'
+    )
     return ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" '
             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>')

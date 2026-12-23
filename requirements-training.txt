@@ -1,0 +1,8 @@
+# Only for retraining the YOLO model or using detect_tools.py. The game does not need these.
+# Use a separate environment: these packages can clash with the versions in requirements.txt.
+ultralytics>=8.4.0
+openvino>=2025.0
+huggingface_hub>=0.24
+opencv-python-headless>=4.10.0
+numpy>=1.26.0
+pytest>=8.0

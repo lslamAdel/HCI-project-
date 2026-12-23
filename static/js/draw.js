@@ -1,5 +1,5 @@
 // Drawing page: canvas, tools, undo/clear, countdown timer, submit.
-// Mouse/touch work now. Hand tracking plugs in through window.drawing (bottom of file).
+// Mouse/touch and the shared browser gesture controller use the same drawing hooks.
 (function () {
   const cfg = JSON.parse(document.getElementById("draw-config").textContent);
   const wrap = document.getElementById("canvas-wrap");
@@ -24,10 +24,10 @@
   }
 
   function strokeStyle(s) {
-    const base = { color: s.color, width: s.size, alpha: 0.94 };
+    const base = { color: s.color, width: s.size, alpha: 1 };
     if (s.tool === "brush") return { ...base, width: s.size * 1.9, alpha: 0.85 };
-    if (s.tool === "pen" || s.tool === "fineliner") return { ...base, width: Math.max(1.8, s.size * 0.55), alpha: 1 };
-    if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6, alpha: 1 };
+    if (s.tool === "pen") return { ...base, width: Math.max(1.5, s.size * 0.5) };
+    if (s.tool === "eraser") return { ...base, color: "#ffffff", width: s.size * 2.6 };
     return base;
   }
 
@@ -60,6 +60,22 @@
     ctx.restore();
   }
 
+  function drawSegment(s, from, to) {
+    const st = strokeStyle(s);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.save();
+    ctx.globalAlpha = st.alpha;
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = st.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(from[0] * w, from[1] * h);
+    ctx.lineTo(to[0] * w, to[1] * h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function redraw() {
     ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
     strokes.forEach(drawStroke);
@@ -89,14 +105,15 @@
     if (!canDraw()) return;
     current = { color, size, tool, points: [pt] };
     wrap.classList.add("is-drawing");
-    redraw(); refreshButtons();
+    drawStroke(current);
+    refreshButtons();
   }
   function extendStroke(pt) {
     if (!current) return;
     const prev = current.points[current.points.length - 1];
     if (Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 0.002) return;   // skip tiny jitters
     current.points.push(pt);
-    redraw();
+    drawSegment(current, prev, pt);
   }
   function endStroke() {
     wrap.classList.remove("is-drawing");
@@ -118,21 +135,13 @@
   function choose(group, btn) {
     document.querySelectorAll(group).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
   }
-  function setTool(nextTool, fromYolo = false) {
-    const normalized = nextTool === "fineliner" ? "pen" : nextTool;
-    const chip = document.querySelector(`.tool-chip[data-tool="${normalized}"]`);
-    if (!chip) return false;
-    const changed = tool !== normalized;
+  function setTool(name) {
+    const chip = document.querySelector(`.tool-chip[data-tool="${name}"]`);
+    if (!chip || locked || tool === name) return;
+    endStroke();                                  // the line so far keeps its old tool
     choose(".tool-chip", chip);
-    tool = normalized;
-    if (fromYolo && changed) {
-      chip.classList.remove("is-yolo-switched");
-      void chip.offsetWidth;
-      chip.classList.add("is-yolo-switched");
-    }
-    return changed;
+    tool = name;
   }
-
   document.querySelectorAll(".swatch").forEach((b) => {
     if (["#e8dcc4", "#cfcfd4", "#ffffff"].includes(b.dataset.color)) b.classList.add("is-light");
     b.addEventListener("click", () => {
@@ -145,7 +154,7 @@
   document.querySelectorAll(".size-btn").forEach((b) =>
     b.addEventListener("click", () => { choose(".size-btn", b); size = Number(b.dataset.size); }));
   document.querySelectorAll(".tool-chip").forEach((b) =>
-    b.addEventListener("click", () => { setTool(b.dataset.tool, false); }));
+    b.addEventListener("click", () => setTool(b.dataset.tool)));
 
   function undo() {
     if (locked || !strokes.length) return;
@@ -196,7 +205,6 @@
   function submit(reason) {
     if (locked && reason !== "timeout") return;
     locked = true;
-    stopYoloCamera();
     endStroke();
     wrap.classList.add("is-locked");
     refreshButtons();
@@ -239,6 +247,7 @@
       hold(reason) { holds.add(reason); render(); },
       release(reason) { holds.delete(reason); last = performance.now(); render(); },
       isPaused() { return holds.size > 0; },
+      add(seconds) { msLeft += seconds * 1000; render(); },   // adaptive interface: extra time
     };
   })();
 
@@ -252,37 +261,15 @@
     setTimeout(() => submit("timeout"), 1500);
   }
 
-  // The shared pause menu (pause button / fist gesture) also stops the clock.
+  // The shared pause menu (pause button / Giza gesture) also stops the clock.
   if (window.game) {
     game.on("pause", () => { endStroke(); timer.hold("menu"); });
     game.on("resume", () => timer.release("menu"));
   }
 
-  // ---------------- YOLO26 tool detection + camera feed ----------------
+  // ---------------- hand-tracking hooks for the shared gesture controller ----------------
   const cursor = document.getElementById("hand-cursor");
   const camStatus = document.querySelectorAll("#cam-status");
-  const camVideo = document.getElementById("cam-video");
-  const camFeed = document.getElementById("cam-feed");
-  const camBoxes = document.getElementById("cam-boxes");
-  const camPlaceholder = document.getElementById("cam-placeholder");
-  const camLive = document.getElementById("cam-live");
-  const camLiveLabel = document.getElementById("cam-live-label");
-  const camToolBadge = document.getElementById("cam-tool-badge");
-  const camToggleBtn = document.getElementById("cam-toggle-btn");
-  const yoloPhotoInput = document.getElementById("yolo-photo-input");
-
-  const BOX_COLORS = {
-    pen: "#6c4ed9",
-    pencil: "#d98a2b",
-    eraser: "#e05a6d",
-  };
-  const TOOL_NAMES = {
-    pen: "Pen",
-    pencil: "Pencil",
-    eraser: "Eraser",
-    brush: "Brush",
-  };
-
   function setCamStatus(state, label) {
     camStatus.forEach((el) => {
       el.hidden = false;
@@ -292,337 +279,25 @@
     });
   }
 
-  let mediaStream = null;
-  let detectTimer = null;
-  let detectInFlight = false;
-  let lastVideoTime = -1;         // the picture must keep moving, or the camera is restarted
-  let videoMovedAt = 0;
-  const FROZEN_AFTER_MS = 2500;
-  const REPLY_LIMIT_MS = 2000;    // give up on a stuck check and send a newer frame
-  const captureCanvas = document.createElement("canvas");
-  const CAPTURE_WIDTH = 416;      // the size the detector works at
-  captureCanvas.width = CAPTURE_WIDTH;
-  captureCanvas.height = 312;
-  const captureCtx = captureCanvas.getContext("2d");
-
-  function clearBoxesOverlay() {
-    if (!camBoxes) return;
-    const bctx = camBoxes.getContext("2d");
-    bctx.clearRect(0, 0, camBoxes.width, camBoxes.height);
-  }
-
-  // Detections arrive ~10 times a second; glide the box between them on every screen refresh
-  // and keep it for a moment when a blurry frame is missed.
-  const HOLD_BOX_MS = 450;
-  let boxTarget = null;
-  let boxShown = null;
-  let boxSeenAt = 0;
-  let boxAnim = null;
-
-  function trackBox(det) {
-    if (det) {
-      boxTarget = det;
-      boxSeenAt = performance.now();
-      if (!boxAnim) boxAnim = requestAnimationFrame(animateBox);
-    }
-  }
-
-  function animateBox() {
-    boxAnim = null;
-    if (!boxTarget || performance.now() - boxSeenAt > HOLD_BOX_MS) {
-      boxTarget = boxShown = null;
-      clearBoxesOverlay();
-      return;
-    }
-    const from = boxShown || boxTarget.box;
-    boxShown = from.map((v, k) => v + (boxTarget.box[k] - v) * 0.3);
-    renderDetectionsOverlay([{ ...boxTarget, box: boxShown }]);
-    boxAnim = requestAnimationFrame(animateBox);
-  }
-
-  function renderDetectionsOverlay(detections) {
-    if (!camBoxes) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = camBoxes.clientWidth || 240;
-    const h = camBoxes.clientHeight || 180;
-    if (camBoxes.width !== Math.round(w * dpr) || camBoxes.height !== Math.round(h * dpr)) {
-      camBoxes.width = Math.round(w * dpr);
-      camBoxes.height = Math.round(h * dpr);
-    }
-    const bctx = camBoxes.getContext("2d");
-    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    bctx.clearRect(0, 0, w, h);
-
-    (detections || []).forEach((det) => {
-      const [nx1, ny1, nx2, ny2] = det.box;
-      const x = nx1 * w;
-      const y = ny1 * h;
-      const bw = Math.max(8, (nx2 - nx1) * w);
-      const bh = Math.max(8, (ny2 - ny1) * h);
-      const color = BOX_COLORS[det.label] || "#6c4ed9";
-      const pct = Math.round(det.confidence * 100);
-      const text = `${TOOL_NAMES[det.label] || det.label} ${pct}%`;
-
-      bctx.strokeStyle = color;
-      bctx.lineWidth = 2.2;
-      bctx.strokeRect(x, y, bw, bh);
-
-      bctx.font = "700 10.5px system-ui, -apple-system, sans-serif";
-      const tw = bctx.measureText(text).width;
-      const pillH = 17;
-      const py = y > pillH + 2 ? y - pillH : y;
-      bctx.fillStyle = color;
-      bctx.fillRect(x, py, tw + 10, pillH);
-      bctx.fillStyle = "#ffffff";
-      bctx.fillText(text, x + 5, py + 12);
-    });
-  }
-
-  // The server keeps reporting the last locked-in tool, even with nothing in view. Only act
-  // when the camera shows a *new* tool, so clicking a tool chip by hand isn't undone.
-  const FORGET_AFTER_MS = 800;    // out of view this long, the same object counts as new
-  let lastCamTool = null;
-  let lastSeenAt = 0;
-
-  function followCameraTool(res) {
-    const seen = res.top_detection && res.top_detection.tool;
-    if (!seen) {
-      if (performance.now() - lastSeenAt > FORGET_AFTER_MS) lastCamTool = null;
-      return;
-    }
-    lastSeenAt = performance.now();
-    if (seen === res.active_tool && seen !== lastCamTool) {
-      lastCamTool = seen;
-      setTool(seen, true);
-    }
-  }
-
-  function applyDetectionResult(res, modeLabel = "YOLO26") {
-    if (!res || !res.ok) {
-      setCamStatus("lost", (res && res.error) || "YOLO26 detector unavailable");
-      return;
-    }
-
-    if (modeLabel === "Photo") lastCamTool = null;   // an uploaded photo always applies
-    followCameraTool(res);
-
-    const top = res.top_detection;
-    if (top) {
-      const pct = Math.round(top.confidence * 100);
-      const activeName = TOOL_NAMES[tool] || tool;
-      if (camToolBadge) {
-        camToolBadge.hidden = false;
-        camToolBadge.textContent = `${TOOL_NAMES[top.label] || top.label} · ${pct}%`;
-      }
-      setCamStatus("hand", `${modeLabel}: ${top.label} (${pct}%) → ${activeName}`);
-      if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${activeName} (${pct}%)`);
-    } else {
-      const activeName = TOOL_NAMES[tool] || tool;
-      if (camToolBadge) {
-        camToolBadge.hidden = false;
-        camToolBadge.textContent = `Tool: ${activeName}`;
-      }
-      setCamStatus("hand", `${modeLabel} ready · Show pen, pencil, or eraser`);
-      if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${activeName} tool`);
-    }
-  }
-
-  async function detectCurrentVideoFrame() {
-    if (locked || detectInFlight || document.hidden || !mediaStream || !camVideo || camVideo.readyState < 2) {
-      return;
-    }
-    detectInFlight = true;
-    try {
-      const vw = camVideo.videoWidth || 640;
-      const vh = camVideo.videoHeight || 480;
-      const captureHeight = Math.round((CAPTURE_WIDTH * vh) / vw);
-      if (captureCanvas.height !== captureHeight) captureCanvas.height = captureHeight;
-      // Mirror horizontally to match the mirrored webcam view 1:1
-      captureCtx.save();
-      captureCtx.translate(captureCanvas.width, 0);
-      captureCtx.scale(-1, 1);
-      captureCtx.drawImage(camVideo, 0, 0, captureCanvas.width, captureCanvas.height);
-      captureCtx.restore();
-
-      // toBlob encodes off the main thread, so drawing stays smooth
-      const blob = await new Promise((done) => captureCanvas.toBlob(done, "image/jpeg", 0.8));
-      const fd = new FormData();
-      fd.append("image", blob, "frame.jpg");
-      fd.append("live", "true");
-      fd.append("annotate", "false");
-      const resp = await fetch("/api/yolo/detect", {
-        method: "POST", body: fd, signal: AbortSignal.timeout(REPLY_LIMIT_MS),
-      });
-      const data = await resp.json();
-      if (!mediaStream) return;    // the camera was stopped while we waited
-      trackBox(data.top_detection);
-      applyDetectionResult(data, "Live");
-    } catch (_) {
-      if (mediaStream) setCamStatus("lost", "Detector not answering · Trying again…");
-    } finally {
-      detectInFlight = false;
-    }
-  }
-
-  function cameraFroze() {
-    const now = performance.now();
-    if (document.hidden || camVideo.currentTime !== lastVideoTime) {
-      lastVideoTime = camVideo.currentTime;
-      videoMovedAt = now;
-    }
-    return now - videoMovedAt > FROZEN_AFTER_MS;
-  }
-
-  // Up to ~14 checks a second. A slow laptop gets a short rest after each check,
-  // so detection never uses up the whole CPU.
-  async function detectLoop(stream) {
-    const started = performance.now();
-    await detectCurrentVideoFrame();
-    if (mediaStream !== stream) return;    // stopped or restarted meanwhile
-    if (cameraFroze()) {
-      setCamStatus("lost", "Camera froze · Restarting it…");
-      startYoloCamera();
-      return;
-    }
-    const took = performance.now() - started;
-    detectTimer = setTimeout(() => detectLoop(stream), Math.max(70 - took, Math.min(took / 2, 250), 10));
-  }
-
-  function stopYoloCamera() {
-    cameraWanted = false;
-    cameraTry += 1;
-    clearTimeout(retryTimer);
-    if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
-    boxTarget = boxShown = null;
-    if (mediaStream) {
-      mediaStream.getTracks().forEach((t) => t.stop());
-      mediaStream = null;
-    }
-    if (camVideo) { camVideo.srcObject = null; camVideo.hidden = true; }
-    if (camBoxes) { clearBoxesOverlay(); camBoxes.hidden = true; }
-    if (camLive) camLive.classList.remove("is-live");
-    if (camToggleBtn) camToggleBtn.classList.remove("is-active");
-  }
-
-  // Keep trying: a webcam that is busy for a moment (or gets unplugged) comes back by itself.
-  const CAMERA_ERRORS = {
-    NotAllowedError: "Camera blocked · Allow it in the browser's address bar",
-    NotFoundError: "No webcam found · Plug one in or use Photo",
-    NotReadableError: "Camera is used by another app · Close it (Zoom, Teams, Camera)",
-  };
-  let cameraWanted = false;
-  let cameraTry = 0;
-  let retryTimer = null;
-
-  function retryCamera(delay) {
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => { if (cameraWanted && !locked) startYoloCamera(); }, delay);
-  }
-
-  async function startYoloCamera() {
-    stopYoloCamera();
-    cameraWanted = true;
-    const thisTry = ++cameraTry;
-    if (camFeed) { camFeed.hidden = true; camFeed.classList.remove("is-annotated"); }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCamStatus("lost", "Open the game at http://127.0.0.1:5000 to use the camera");
-      return;
-    }
-
-    let stream = null;
-    try {
-      // Widescreen, like the clips the model was trained on
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-        audio: false,
-      });
-      if (thisTry !== cameraTry || !cameraWanted) {   // stopped or restarted while we waited
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      mediaStream = stream;
-      stream.getVideoTracks()[0].addEventListener("ended", () => {
-        if (mediaStream === stream) retryCamera(300);
-      });
-      camVideo.srcObject = stream;
-      await camVideo.play();
-    } catch (err) {
-      if (thisTry !== cameraTry) return;
-      stopYoloCamera();
-      cameraWanted = true;
-      setCamStatus("lost", CAMERA_ERRORS[err.name] || "Camera problem · Trying again…");
-      if (camLiveLabel) camLiveLabel.textContent = "Offline";
-      if (camPlaceholder) camPlaceholder.hidden = false;
-      retryCamera(1500);
-      return;
-    }
-    if (mediaStream !== stream) return;
-    camVideo.hidden = false;
-    camBoxes.hidden = false;
-    if (camPlaceholder) camPlaceholder.hidden = true;
-    if (camLive) camLive.classList.add("is-live");
-    if (camLiveLabel) camLiveLabel.textContent = "Live";
-    if (camToggleBtn) camToggleBtn.classList.add("is-active");
-    setCamStatus("hand", "YOLO26 live · Show a pen, pencil, or eraser");
-    if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${TOOL_NAMES[tool] || tool} tool`);
-    lastVideoTime = -1;
-    videoMovedAt = performance.now();
-    detectTimer = setTimeout(detectLoop, 0, stream);
-  }
-
-  if (camToggleBtn) {
-    camToggleBtn.addEventListener("click", () => {
-      if (cameraWanted) {
-        stopYoloCamera();
-        if (camFeed) { camFeed.hidden = true; camFeed.removeAttribute("src"); }
-        if (camPlaceholder) camPlaceholder.hidden = false;
-        if (camLiveLabel) camLiveLabel.textContent = "Paused";
-        if (camToolBadge) camToolBadge.hidden = true;
-        setCamStatus("neutral", "Camera paused · Click Cam or Photo");
-        if (window.handStatus) handStatus.set("mouse");
-      } else {
-        startYoloCamera();
-      }
-    });
-  }
-
-  if (yoloPhotoInput) {
-    yoloPhotoInput.addEventListener("change", async () => {
-      const file = yoloPhotoInput.files && yoloPhotoInput.files[0];
-      if (!file) return;
-      stopYoloCamera();
-      setCamStatus("neutral", "Running YOLO26 detection…");
-      const fd = new FormData();
-      fd.append("image", file);
-      fd.append("annotate", "true");
-      try {
-        const resp = await fetch("/api/yolo/detect", { method: "POST", body: fd });
-        const data = await resp.json();
-        if (data.annotated_image && camFeed) {
-          camFeed.classList.add("is-annotated");
-          camFeed.onload = null;
-          camFeed.onerror = null;
-          camFeed.src = data.annotated_image;
-          camFeed.hidden = false;
-          if (camPlaceholder) camPlaceholder.hidden = true;
-          if (camLiveLabel) camLiveLabel.textContent = "Photo";
-        }
-        applyDetectionResult(data, "Photo");
-        if (data.ok && (!data.detections || data.detections.length === 0)) {
-          setCamStatus("lost", "No pen, pencil, or eraser detected in photo");
-        }
-      } catch (_) {
-        setCamStatus("lost", "Could not run YOLO26 on that image");
-      } finally {
-        yoloPhotoInput.value = "";
-      }
-    });
-  }
-
-  window.addEventListener("beforeunload", stopYoloCamera);
-
   window.drawing = {
     // x, y: 0-1 position over the canvas. pinching: true while thumb + index touch.
+    handState(gesture) {
+      endStroke();
+      cursor.hidden = true;
+      if (gesture === "lost") {
+        setCamStatus("lost", "No hand detected · Raise your hand");
+        if (window.handStatus) handStatus.set("lost");
+        return;
+      }
+      const labels = {
+        open_palm: "Hand detected · Open palm",
+        pinch: "Hand detected · Pinching",
+        giza: "Hand detected · Giza",
+        holding: "Tool in hand · Put it down to draw",
+      };
+      setCamStatus("hand", labels[gesture] || "Hand detected · Hold a gesture steady");
+      if (window.handStatus) handStatus.set("hand");
+    },
     handMove(x, y, pinching) {
       cursor.hidden = false;
       cursor.style.left = `${x * 100}%`;
@@ -640,20 +315,13 @@
       setCamStatus("lost", "No hand detected · Raise your hand");
       if (window.handStatus) handStatus.set("lost");
     },
-    // Show the webcam stream from the Python side, e.g. setCamFeed("/video_feed")
-    setCamFeed(url) {
-      document.querySelectorAll("#cam-feed").forEach((img) => { img.src = url; img.hidden = false; });
-    },
-    setTool: (name) => setTool(name, true),
+    setTool,                    // tool_detect.js: a pen, pencil or eraser was held up
     getTool: () => tool,
-    startCamera: startYoloCamera,
-    stopCamera: stopYoloCamera,
     undo,
+    addTime: (seconds) => timer.add(seconds),
     clear: () => clearBtn.click(),
     finish: () => document.getElementById("finish-btn").click(),
   };
 
   refreshButtons();
-  startYoloCamera();
 })();
-

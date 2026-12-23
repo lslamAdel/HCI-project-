@@ -15,11 +15,12 @@
   <p class="howto-caption" aria-live="polite">
     <span class="on" data-cap>1 - Move</span>
     <span data-cap>2 - Draw &amp; Select</span>
+    <span data-cap>3 - Giza</span>
   </p>
-  <div class="pager" aria-hidden="true"><i class="on"></i><i></i></div>
+  <div class="pager" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
 
   <div class="deck" id="deck">
-    <article class="slide is-active" aria-label="Step 1 of 2">
+    <article class="slide is-active" aria-label="Step 1 of 3">
       <div class="card">
         <div class="card-top"><span class="card-step">1 — Move</span><span class="card-badge">✋</span></div>
         <div class="card-art">{{ art.move_art() }}</div>
@@ -29,13 +30,23 @@
       </div>
     </article>
 
-    <article class="slide is-after" aria-label="Step 2 of 2">
+    <article class="slide is-after" aria-label="Step 2 of 3">
       <div class="card">
-        <div class="card-top"><span class="card-step">2 — Draw</span><span class="card-badge">✏️</span></div>
+        <div class="card-top"><span class="card-step">2 — Draw &amp; Select</span><span class="card-badge">🤏</span></div>
         <div class="card-art">{{ art.pinch_art() }}</div>
         <h2>Pinch to Draw or Select</h2>
-        <p>Pinch to draw on the canvas or select a button, color, or tool. Release the pinch to stop drawing.</p>
-        <p class="card-note">Canvas: pinch + move → draw · release → stop<br>Buttons, colors &amp; tools: point + pinch → select</p>
+        <p>Pinch to draw on the canvas or select the control under your cursor. Release the pinch to stop drawing.</p>
+        <p class="card-note">Canvas: pinch + move → draw · release → stop<br>Buttons and choices: move with an open palm, then pinch</p>
+      </div>
+    </article>
+
+    <article class="slide is-after" aria-label="Step 3 of 3">
+      <div class="card">
+        <div class="card-top"><span class="card-step">3 — Giza</span><span class="card-badge">🤙</span></div>
+        <div class="card-art">{{ art.giza_art() }}</div>
+        <h2>Make the Giza Sign to Pause</h2>
+        <p>Close your fingers into a fist, then point your thumb and pinkie outward to pause the game. Open your palm to resume.</p>
+        <p class="card-note">Giza → pause · Open palm → resume</p>
       </div>
     </article>
   </div>

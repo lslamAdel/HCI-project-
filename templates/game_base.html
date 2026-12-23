@@ -12,7 +12,7 @@
 {% block body_class %}in-game{% endblock %}
 
 {% block header %}
-<header class="game-header">
+<header class="game-header" data-gaze-zone="header" data-gaze-label="Round & score">
   <div class="game-header-inner">
     <span class="brand">{{ i.logo() }}<span>Skribble</span></span>
 
@@ -43,12 +43,12 @@
   <span class="game-meta">{{ difficulty_name }} · {{ game.seconds }}s drawing · {{ game.rounds }} rounds</span>
 </footer>
 
-<!-- Pause menu (pause button now, closed-fist gesture later) -->
+<!-- Pause menu (pause button or Giza gesture) -->
 <dialog class="modal" id="pause-dialog" aria-labelledby="pause-title">
   <div class="modal-body">
     <p class="modal-eyebrow">Taking a break</p>
     <h2 class="modal-title" id="pause-title">Game Paused</h2>
-    <p class="modal-text">Everything is on hold. Press Resume when you're both ready.</p>
+    <p class="modal-text">Everything is on hold. Open your palm or press Resume when you're ready.</p>
     <div class="modal-actions">
       <button class="btn btn-primary gesture-target" id="resume-btn" type="button">{{ i.play() }}Resume</button>
       <form method="post" action="{{ url_for('quit_game') }}"

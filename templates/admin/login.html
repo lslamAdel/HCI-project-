@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Admin sign-in{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<main class="admin-login-wrap">
+  <section class="admin-login-card">
+    <span class="admin-login-mark">S</span>
+    <p class="admin-kicker">PRIVATE WORKSPACE</p>
+    <h1>Admin sign-in</h1>
+    <p>Look at the camera. Only Face ID recognition of <strong>Mostafa</strong> can open the admin console.</p>
+    <p class="admin-face-status" id="admin-face-status" role="status" aria-live="polite">Starting Face ID…</p>
+    <form method="post" action="{{ url_for('admin_login_face') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="admin-primary" id="admin-face-submit" type="submit" disabled>Continue as Mostafa</button>
+    </form>
+    <a class="admin-back-link" href="{{ url_for('home') }}">Return to Skribble</a>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='js/admin_login.js') }}"></script>
+{% endblock %}

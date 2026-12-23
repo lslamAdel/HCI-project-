@@ -1,0 +1,34 @@
+/* ---------- Eye calibration ---------- */
+[hidden] { display: none !important; }
+.cal { flex: 1; display: grid; place-items: center; padding: 40px 20px; }
+.cal-card {
+  width: min(560px, 100%); padding: 36px 34px 30px; text-align: center;
+  background: var(--surface); border: 1px solid #efebf6; border-radius: 28px; box-shadow: var(--shadow-soft);
+}
+.cal-eye { display: block; font-size: 52px; line-height: 1; margin-bottom: 12px; }
+.cal-eyebrow { margin: 0 0 6px; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--purple); }
+.cal-card h1 { margin: 0 0 8px; font-size: 32px; font-weight: 900; }
+.cal-sub { margin: 0 0 16px; font-size: 15px; line-height: 1.55; color: var(--ink-soft); }
+.cal-sub strong { color: var(--ink); }
+.cal-tips { margin: 0 auto 18px; padding: 0; list-style: none; display: inline-flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; color: var(--ink-soft); }
+.cal-tips li::before { content: "✓ "; color: var(--purple); font-weight: 900; }
+.cal-status { margin: 0 0 18px; padding: 9px 14px; border-radius: 12px; font-size: 13px; font-weight: 800; background: var(--purple-tint); color: var(--purple-dark); }
+.cal-status[data-state="ok"] { background: #e3f3ec; color: #2f7d5c; }
+.cal-status[data-state="error"] { background: #fde6e3; color: #c4483b; }
+.cal-actions { display: flex; justify-content: center; gap: 12px; }
+.cal-actions .btn { min-width: 160px; }
+
+/* the dot the player follows */
+.cal-dot {
+  position: fixed; z-index: 1000; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  display: grid; place-items: center; border-radius: 50%;
+  border: 3px solid var(--purple); background: rgba(255, 255, 255, .9);
+  transition: left .45s cubic-bezier(.22, .8, .24, 1), top .45s cubic-bezier(.22, .8, .24, 1);
+}
+.cal-dot i { width: 14px; height: 14px; border-radius: 50%; background: var(--purple); }
+.cal-dot.is-collecting { animation: cal-shrink 1.5s linear forwards; }
+@keyframes cal-shrink { to { transform: scale(.45); border-color: #3e9a73; } }
+.cal-step {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, 46px);
+  margin: 0; font-size: 16px; font-weight: 800; color: var(--ink-soft); pointer-events: none;
+}

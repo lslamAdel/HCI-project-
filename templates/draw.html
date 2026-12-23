@@ -4,43 +4,34 @@
 {% block game_head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/draw.css') }}">{% endblock %}
 {% block body_class %}in-game {{ 'mode-pro' if pro else 'mode-casual' }}{% endblock %}
 
-{# YOLO26 tool + hand-tracking camera card (side panel in Casual, inside the canvas in Professional) #}
+{# Hand-tracking camera card (side panel in Casual, inside the canvas in Professional) #}
 {% macro cam_card() %}
-<div class="cam-card">
-  <div class="cam-head">
-    <p class="cam-title">YOLO26 Tool Cam</p>
-    <div class="cam-actions">
-      <button class="cam-mini-btn" id="cam-toggle-btn" type="button" title="Start or stop live webcam">Cam</button>
-      <label class="cam-mini-btn" for="yolo-photo-input" title="Test YOLO26 on a photo of a pen, pencil, or eraser">Photo</label>
-      <input type="file" id="yolo-photo-input" accept="image/*" hidden>
-    </div>
-  </div>
-  <div class="cam-view" id="cam-view">
-    <video class="cam-video" id="cam-video" autoplay playsinline muted hidden></video>
-    <img class="cam-feed" id="cam-feed" alt="YOLO26 camera preview" hidden>
-    <canvas class="cam-boxes" id="cam-boxes" hidden></canvas>
-    <span class="cam-live" id="cam-live"><i></i><span id="cam-live-label">Live</span></span>
-    <span class="cam-tool-badge" id="cam-tool-badge" hidden></span>
-    <span class="cam-circle" id="cam-placeholder" aria-hidden="true"></span>
+<div class="cam-card" data-gaze-zone="camera" data-gaze-label="Camera">
+  <p class="cam-title">Hand tracking cam</p>
+  <div class="cam-view">
+    <img class="cam-feed" id="cam-feed" alt="" hidden>
+    <span class="cam-live"><i></i>Live</span>
+    <span class="cam-tool" id="cam-tool" hidden></span>
+    <span class="cam-circle" aria-hidden="true"></span>
     <i class="cam-corner tl"></i><i class="cam-corner tr"></i><i class="cam-corner bl"></i><i class="cam-corner br"></i>
   </div>
-  <p class="cam-status" id="cam-status"><i></i><span>Starting YOLO26 detector…</span></p>
+  <p class="cam-status" id="cam-status" hidden><i></i><span></span></p>
 </div>
 {% endmacro %}
 
 {% macro guide_card() %}
-<div class="guide-card">
-  <p class="guide-title">Tool &amp; Gesture Guide</p>
-  <div class="guide-item"><span class="guide-emoji">🖊️</span><span><strong>Switch Tool</strong>Show a pen, pencil, or eraser to switch tools.</span></div>
-  <div class="guide-item"><span class="guide-emoji">🤌</span><span><strong>Draw</strong>Pinch your thumb and index finger (or drag) to draw.</span></div>
+<div class="guide-card" data-gaze-zone="guide" data-gaze-label="Gesture guide">
+  <p class="guide-title">Gesture Guide</p>
+  <div class="guide-item"><span class="guide-emoji">🤌</span><span><strong>Draw</strong>Pinch your thumb and index finger to draw.</span></div>
   <div class="guide-item"><span class="guide-emoji">✋</span><span><strong>Move</strong>Open your palm to move the cursor.</span></div>
-  <div class="guide-item"><span class="guide-emoji">✊</span><span><strong>Pause</strong>Make a closed fist to pause the game.</span></div>
+  <div class="guide-item"><span class="guide-emoji">🖊️</span><span><strong>Switch tool</strong>Hold up a pen, pencil or eraser.</span></div>
+  <div class="guide-item"><span class="guide-emoji">🤙</span><span><strong>Pause</strong>Make the Giza sign: thumb and pinkie out.</span></div>
 </div>
 {% endmacro %}
 
 {% block game_content %}
 <main class="container draw-page">
-  <div class="timer" id="timer" role="timer" aria-live="off">
+  <div class="timer" id="timer" role="timer" aria-live="off" data-gaze-zone="timer" data-gaze-label="Timer">
     <span class="timer-row">{{ di.stopwatch() }}<span id="timer-text">{{ '%02d:%02d' % (remaining // 60, remaining % 60) }}</span></span>
     <small>Time left</small>
   </div>
@@ -51,9 +42,9 @@
   </div>
 
   <div class="draw-layout">
-    <div class="canvas-wrap" id="canvas-wrap">
+    <div class="canvas-wrap" id="canvas-wrap" data-gaze-zone="canvas" data-gaze-label="Canvas">
       <canvas id="canvas" aria-label="Drawing canvas for the word {{ word }}"></canvas>
-      <p class="canvas-hint" id="canvas-hint">{{ i.hand() }}Show a pen, pencil, or eraser to switch tools · click and drag to draw</p>
+      <p class="canvas-hint" id="canvas-hint">{{ i.hand() }}Pinch and move to draw · or click and drag with the mouse</p>
       <div class="hand-cursor" id="hand-cursor" hidden><i></i><span class="pinch-pill">{{ si.check() }}Pinch detected</span></div>
       {% if pro %}<div class="cam-overlay">{{ cam_card() }}{{ guide_card() }}</div>{% endif %}
       <div class="times-up" id="times-up" hidden><strong>Time's up!</strong><span>Sending your drawing...</span></div>
@@ -66,7 +57,7 @@
     </aside>
     {% endif %}
 
-    <div class="toolbar">
+    <div class="toolbar" data-gaze-zone="toolbar" data-gaze-label="Toolbar">
       <div class="tool-group">
         <span class="tool-label">Color</span>
         <div class="swatches">
@@ -87,21 +78,16 @@
         </div>
       </div>
       <span class="divider"></span>
-      <div class="tool-group">
-        <span class="tool-label">Tool</span>
-        <div class="tools" role="group" aria-label="Drawing tool">
-          <button class="tool-chip gesture-target" type="button" data-tool="pencil" aria-pressed="true">Pencil</button>
-          <button class="tool-chip gesture-target" type="button" data-tool="pen" aria-pressed="false">Pen</button>
-          {% if pro %}
-          <button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>
-          {% endif %}
-          <button class="tool-chip gesture-target" type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
-        </div>
-      </div>
-      <span class="divider"></span>
       <div class="edit-actions">
         <button class="tool-btn gesture-target" id="undo-btn" type="button" disabled>{{ i.undo() }}Undo</button>
         <button class="tool-btn danger gesture-target" id="clear-btn" type="button" disabled>{{ di.trash() }}Clear canvas</button>
+      </div>
+      <span class="divider tools-divider"></span>
+      <div class="tools" role="group" aria-label="Drawing tool">
+        <button class="tool-chip gesture-target" type="button" data-tool="pencil" aria-pressed="true">Pencil</button>
+        <button class="tool-chip gesture-target" type="button" data-tool="pen" aria-pressed="false">Pen</button>
+        {% if pro %}<button class="tool-chip gesture-target" type="button" data-tool="brush" aria-pressed="false">Brush</button>{% endif %}
+        <button class="tool-chip gesture-target" type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
       </div>
       {% if pro %}
       <button class="btn btn-primary finish-btn gesture-target" id="finish-btn" type="button">Finish drawing</button>
@@ -109,7 +95,7 @@
     </div>
 
     {% if not pro %}
-    <div class="finish-cell">
+    <div class="finish-cell" data-gaze-zone="finish" data-gaze-label="Finish">
       <button class="btn btn-primary finish-btn gesture-target" id="finish-btn" type="button">Finish drawing</button>
     </div>
     {% endif %}
@@ -154,4 +140,5 @@
 <script type="application/json" id="draw-config">{{ {"remaining": remaining, "pro": pro, "guesser": guesser} | tojson }}</script>
 {% endblock %}
 
-{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>{% endblock %}
+{% block game_scripts %}<script src="{{ url_for('static', filename='js/draw.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tool_detect.js') }}"></script>{% endblock %}
