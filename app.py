@@ -3,6 +3,7 @@ Run:  python app.py   ->  http://127.0.0.1:5000
 """
 import base64
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -459,4 +460,6 @@ def logout():
 
 
 if __name__ == "__main__":
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":   # the process that serves pages, not the reloader
+        detector.warm_up()
     app.run(debug=True)

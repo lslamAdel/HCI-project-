@@ -95,18 +95,24 @@ class ToolStabilizer:
         return self.active_tool
 
 
-def load_fast_model(weights: Path, imgsz: int):
+def load_fast_model(weights: Path, imgsz: int, allow_openvino: bool = True):
     """Load weights through OpenVINO (about 3x faster on CPU), or plain PyTorch if that isn't possible.
 
-    The converted model is cached in models/.openvino, so only the first start is slower.
+    The game's model ships already converted. Others are converted once and cached in models/.openvino.
     """
     from ultralytics import YOLO
 
-    if os.environ.get("YOLO26_BACKEND", "openvino") == "openvino":
+    if allow_openvino and os.environ.get("YOLO26_BACKEND", "openvino") == "openvino":
         try:
             import openvino  # noqa: F401
 
-            key = f"{hashlib.sha256(weights.read_bytes()).hexdigest()[:12]}_{imgsz}"
+            digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+            shipped = weights.with_name(f"{weights.stem}_openvino_model")
+            marker = shipped / "source.sha256"
+            if marker.exists() and marker.read_text().strip() == digest:
+                return YOLO(str(shipped), task="detect")
+
+            key = f"{digest[:12]}_{imgsz}"
             converted = OPENVINO_CACHE / f"{key}_openvino_model"
             if not (converted / "metadata.yaml").exists():
                 OPENVINO_CACHE.mkdir(parents=True, exist_ok=True)
@@ -134,6 +140,7 @@ class StationeryDetector:
         self._weights_mtime: float = 0.0
         self._load_error: str | None = None
         self._warmup_started = False
+        self._openvino_ok = True
         self._stabilizers: dict[str, ToolStabilizer] = {}
 
         # Optional backend OpenCV webcam state
@@ -154,7 +161,7 @@ class StationeryDetector:
             return True
 
         try:
-            self._model = load_fast_model(weights, self.imgsz)
+            self._model = load_fast_model(weights, self.imgsz, self._openvino_ok)
             self._weights_path = weights
             self._weights_mtime = mtime
             self._load_error = None
@@ -209,23 +216,31 @@ class StationeryDetector:
         default_conf = self.conf_threshold if single_shot else min(LIVE_CONF, self.conf_threshold)
         use_conf = conf if conf is not None else default_conf
 
-        with self._lock:
-            if not self._ensure_model() or self._model is None:
-                return {
-                    "ok": False,
-                    "error": self._load_error or "Model unavailable",
-                    "detections": [],
-                    "top_detection": None,
-                    "active_tool": None,
-                    "inference_ms": 0.0,
-                }
+        def failed(message: str) -> dict[str, Any]:
+            return {
+                "ok": False,
+                "error": message,
+                "detections": [],
+                "top_detection": None,
+                "active_tool": None,
+                "inference_ms": 0.0,
+            }
 
-            results = self._model.predict(
-                source=frame_bgr,
-                conf=use_conf,
-                imgsz=self.imgsz,
-                verbose=False,
-            )
+        # Don't let live frames pile up behind a busy or loading model; the page just sends a newer one.
+        if not self._lock.acquire(timeout=1.0 if not single_shot else 60.0):
+            return failed("Detector is starting…")
+        try:
+            if not self._ensure_model() or self._model is None:
+                return failed(self._load_error or "Model unavailable")
+            try:
+                results = self._model.predict(source=frame_bgr, conf=use_conf, imgsz=self.imgsz, verbose=False)
+            except Exception as exc:
+                print(f"[YOLO26] Detection failed, reloading the model with PyTorch: {exc}")
+                self._openvino_ok = False
+                self._model = None
+                return failed("Restarting the detector…")
+        finally:
+            self._lock.release()
 
         res = results[0]
         names = res.names
@@ -363,13 +378,16 @@ class StationeryDetector:
     def mjpeg_generator(self, camera_index: int = 0):
         if not self.start_opencv_camera(camera_index=camera_index):
             return
-        while self._cam_running:
-            if self._latest_jpeg:
-                yield (
-                    b"--frame\r\n"
-                    b"Content-Type: image/jpeg\r\n\r\n" + self._latest_jpeg + b"\r\n"
-                )
-            time.sleep(0.06)
+        try:
+            while self._cam_running:
+                if self._latest_jpeg:
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n\r\n" + self._latest_jpeg + b"\r\n"
+                    )
+                time.sleep(0.06)
+        finally:
+            self.stop_opencv_camera()   # the viewer left: release the webcam for the browser
 
 
 detector = StationeryDetector()

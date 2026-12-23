@@ -1,0 +1,27 @@
+description: Ultralytics YOLO26n model trained on own/mix2.yaml
+author: Ultralytics
+date: "2026-12-23T01:17:50.397122+00:00"
+version: "8.4.254"
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 416
+- 416
+names:
+  0: pen
+  1: pencil
+  2: eraser
+args:
+  data: null
+  batch: 1
+  fraction: 1.0
+  quantize: null
+  nms: null
+  embed: null
+  dynamic: true
+channels: 3
+end2end: false

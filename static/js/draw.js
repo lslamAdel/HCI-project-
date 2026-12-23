@@ -294,8 +294,11 @@
 
   let mediaStream = null;
   let detectTimer = null;
-  let backendPollTimer = null;
   let detectInFlight = false;
+  let lastVideoTime = -1;         // the picture must keep moving, or the camera is restarted
+  let videoMovedAt = 0;
+  const FROZEN_AFTER_MS = 2500;
+  const REPLY_LIMIT_MS = 2000;    // give up on a stuck check and send a newer frame
   const captureCanvas = document.createElement("canvas");
   const CAPTURE_WIDTH = 416;      // the size the detector works at
   captureCanvas.width = CAPTURE_WIDTH;
@@ -377,7 +380,7 @@
 
   // The server keeps reporting the last locked-in tool, even with nothing in view. Only act
   // when the camera shows a *new* tool, so clicking a tool chip by hand isn't undone.
-  const FORGET_AFTER_MS = 1500;   // out of view this long, the same object counts as new
+  const FORGET_AFTER_MS = 800;    // out of view this long, the same object counts as new
   let lastCamTool = null;
   let lastSeenAt = 0;
 
@@ -447,32 +450,50 @@
       fd.append("image", blob, "frame.jpg");
       fd.append("live", "true");
       fd.append("annotate", "false");
-      const resp = await fetch("/api/yolo/detect", { method: "POST", body: fd });
+      const resp = await fetch("/api/yolo/detect", {
+        method: "POST", body: fd, signal: AbortSignal.timeout(REPLY_LIMIT_MS),
+      });
       const data = await resp.json();
       if (!mediaStream) return;    // the camera was stopped while we waited
       trackBox(data.top_detection);
       applyDetectionResult(data, "Live");
     } catch (_) {
-      // Keep running smoothly on transient network hiccups
+      if (mediaStream) setCamStatus("lost", "Detector not answering · Trying again…");
     } finally {
       detectInFlight = false;
     }
   }
 
-  // Up to ~10 checks a second. A slow laptop gets a rest as long as the check itself took,
+  function cameraFroze() {
+    const now = performance.now();
+    if (document.hidden || camVideo.currentTime !== lastVideoTime) {
+      lastVideoTime = camVideo.currentTime;
+      videoMovedAt = now;
+    }
+    return now - videoMovedAt > FROZEN_AFTER_MS;
+  }
+
+  // Up to ~14 checks a second. A slow laptop gets a short rest after each check,
   // so detection never uses up the whole CPU.
   async function detectLoop(stream) {
     const started = performance.now();
     await detectCurrentVideoFrame();
     if (mediaStream !== stream) return;    // stopped or restarted meanwhile
+    if (cameraFroze()) {
+      setCamStatus("lost", "Camera froze · Restarting it…");
+      startYoloCamera();
+      return;
+    }
     const took = performance.now() - started;
-    detectTimer = setTimeout(() => detectLoop(stream), Math.max(100 - took, Math.min(took, 400), 15));
+    detectTimer = setTimeout(() => detectLoop(stream), Math.max(70 - took, Math.min(took / 2, 250), 10));
   }
 
   function stopYoloCamera() {
+    cameraWanted = false;
+    cameraTry += 1;
+    clearTimeout(retryTimer);
     if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
     boxTarget = boxShown = null;
-    if (backendPollTimer) { clearInterval(backendPollTimer); backendPollTimer = null; }
     if (mediaStream) {
       mediaStream.getTracks().forEach((t) => t.stop());
       mediaStream = null;
@@ -483,72 +504,80 @@
     if (camToggleBtn) camToggleBtn.classList.remove("is-active");
   }
 
-  function tryBackendOpenCvStream() {
-    if (!camFeed) return;
-    camFeed.classList.add("is-annotated");
-    camFeed.onload = () => {
-      camFeed.hidden = false;
-      if (camPlaceholder) camPlaceholder.hidden = true;
-      if (camLive) camLive.classList.add("is-live");
-      if (camLiveLabel) camLiveLabel.textContent = "Live";
-      if (camToggleBtn) camToggleBtn.classList.add("is-active");
-      setCamStatus("hand", "YOLO26 OpenCV cam · Show pen, pencil, or eraser");
-      if (backendPollTimer) clearInterval(backendPollTimer);
-      backendPollTimer = setInterval(async () => {
-        if (locked) return;
-        try {
-          const r = await fetch("/api/yolo/status");
-          const s = await r.json();
-          if (s.latest && s.latest.ok) applyDetectionResult(s.latest, "Live");
-        } catch (_) {}
-      }, 320);
-    };
-    camFeed.onerror = () => {
-      camFeed.hidden = true;
-      camFeed.removeAttribute("src");
-      if (camPlaceholder) camPlaceholder.hidden = false;
-      if (camLiveLabel) camLiveLabel.textContent = "Ready";
-      setCamStatus("neutral", "No webcam found · Click Photo to test YOLO26");
-    };
-    camFeed.src = `/api/yolo/video_feed?t=${Date.now()}`;
+  // Keep trying: a webcam that is busy for a moment (or gets unplugged) comes back by itself.
+  const CAMERA_ERRORS = {
+    NotAllowedError: "Camera blocked · Allow it in the browser's address bar",
+    NotFoundError: "No webcam found · Plug one in or use Photo",
+    NotReadableError: "Camera is used by another app · Close it (Zoom, Teams, Camera)",
+  };
+  let cameraWanted = false;
+  let cameraTry = 0;
+  let retryTimer = null;
+
+  function retryCamera(delay) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (cameraWanted && !locked) startYoloCamera(); }, delay);
   }
 
   async function startYoloCamera() {
     stopYoloCamera();
+    cameraWanted = true;
+    const thisTry = ++cameraTry;
     if (camFeed) { camFeed.hidden = true; camFeed.classList.remove("is-annotated"); }
-
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-          audio: false,
-        });
-        camVideo.srcObject = mediaStream;
-        await camVideo.play();
-        camVideo.hidden = false;
-        camBoxes.hidden = false;
-        if (camPlaceholder) camPlaceholder.hidden = true;
-        if (camLive) camLive.classList.add("is-live");
-        if (camLiveLabel) camLiveLabel.textContent = "Live";
-        if (camToggleBtn) camToggleBtn.classList.add("is-active");
-        setCamStatus("hand", "YOLO26 live · Show a pen, pencil, or eraser");
-        if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${TOOL_NAMES[tool] || tool} tool`);
-        detectTimer = setTimeout(detectLoop, 0, mediaStream);
-        return;
-      } catch (_) {
-        // Fall through to backend OpenCV stream or photo tester
-      }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCamStatus("lost", "Open the game at http://127.0.0.1:5000 to use the camera");
+      return;
     }
-    tryBackendOpenCvStream();
+
+    let stream = null;
+    try {
+      // Widescreen, like the clips the model was trained on
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: false,
+      });
+      if (thisTry !== cameraTry || !cameraWanted) {   // stopped or restarted while we waited
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStream = stream;
+      stream.getVideoTracks()[0].addEventListener("ended", () => {
+        if (mediaStream === stream) retryCamera(300);
+      });
+      camVideo.srcObject = stream;
+      await camVideo.play();
+    } catch (err) {
+      if (thisTry !== cameraTry) return;
+      stopYoloCamera();
+      cameraWanted = true;
+      setCamStatus("lost", CAMERA_ERRORS[err.name] || "Camera problem · Trying again…");
+      if (camLiveLabel) camLiveLabel.textContent = "Offline";
+      if (camPlaceholder) camPlaceholder.hidden = false;
+      retryCamera(1500);
+      return;
+    }
+    if (mediaStream !== stream) return;
+    camVideo.hidden = false;
+    camBoxes.hidden = false;
+    if (camPlaceholder) camPlaceholder.hidden = true;
+    if (camLive) camLive.classList.add("is-live");
+    if (camLiveLabel) camLiveLabel.textContent = "Live";
+    if (camToggleBtn) camToggleBtn.classList.add("is-active");
+    setCamStatus("hand", "YOLO26 live · Show a pen, pencil, or eraser");
+    if (window.handStatus) handStatus.set("yolo", `YOLO26 · ${TOOL_NAMES[tool] || tool} tool`);
+    lastVideoTime = -1;
+    videoMovedAt = performance.now();
+    detectTimer = setTimeout(detectLoop, 0, stream);
   }
 
   if (camToggleBtn) {
     camToggleBtn.addEventListener("click", () => {
-      if (mediaStream || backendPollTimer) {
+      if (cameraWanted) {
         stopYoloCamera();
         if (camFeed) { camFeed.hidden = true; camFeed.removeAttribute("src"); }
         if (camPlaceholder) camPlaceholder.hidden = false;
         if (camLiveLabel) camLiveLabel.textContent = "Paused";
+        if (camToolBadge) camToolBadge.hidden = true;
         setCamStatus("neutral", "Camera paused · Click Cam or Photo");
         if (window.handStatus) handStatus.set("mouse");
       } else {
