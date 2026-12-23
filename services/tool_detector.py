@@ -25,6 +25,12 @@ OPENVINO_CACHE = MODELS_DIR / ".openvino"
 # Live frames use a low threshold because ToolStabilizer combines several frames before switching.
 LIVE_CONF = 0.2
 
+# Each live frame is checked several ways and the scores are averaged: (colour-corrected?, image size).
+# Colour correction handles yellowish or bluish light, and the larger size helps with far-away objects.
+LIVE_VIEWS = ((False, 512), (True, 512), (True, 640))
+FAST_VIEWS = ((True, 512),)       # used instead when a laptop can't keep up
+SLOW_FRAME_MS = 130.0
+
 # Canonical class -> Skribble drawing tool mapping
 CLASS_TO_TOOL = {
     "pen": "pen",
@@ -51,6 +57,14 @@ def resolve_weights_path() -> Path:
         if candidate.exists():
             return candidate
     return MODELS_DIR / "stationery_yolo26.pt"
+
+
+def correct_colors(frame_bgr: np.ndarray) -> np.ndarray:
+    """Shift the light parts of the picture (walls, paper) to the white they had in our training clips."""
+    pixels = frame_bgr[::4, ::4].reshape(-1, 3).astype(np.float32)
+    light = np.maximum(np.percentile(pixels, 90, axis=0), 1.0)
+    gains = np.clip(np.array([1.03, 0.97, 1.0]) * light.mean() / light, 0.75, 1.35)
+    return cv2.convertScaleAbs(cv2.multiply(frame_bgr.astype(np.float32), (*gains.tolist(), 0.0)))
 
 
 class ToolStabilizer:
@@ -141,6 +155,8 @@ class StationeryDetector:
         self._load_error: str | None = None
         self._warmup_started = False
         self._openvino_ok = True
+        self._live_times: deque[float] = deque(maxlen=15)
+        self._use_fast_views = False
         self._stabilizers: dict[str, ToolStabilizer] = {}
 
         # Optional backend OpenCV webcam state
@@ -180,6 +196,9 @@ class StationeryDetector:
         def _load() -> None:
             blank = np.zeros((312, 416, 3), np.uint8)
             self.detect_frame(blank, session_key="warm_up", single_shot=True)
+            for _ in range(3):
+                self.detect_frame(blank, session_key="warm_up")
+            self._live_times.clear()   # the first runs are always slower
 
         threading.Thread(target=_load, daemon=True).start()
 
@@ -202,6 +221,37 @@ class StationeryDetector:
         if session_key not in self._stabilizers:
             self._stabilizers[session_key] = ToolStabilizer()
         return self._stabilizers[session_key]
+
+    def _boxes(self, frame_bgr: np.ndarray, imgsz: int, conf: float) -> list[tuple[str, float, list[float]]]:
+        """One model run: (class name, confidence, [x1, y1, x2, y2] in pixels) for each box."""
+        res = self._model.predict(source=frame_bgr, conf=conf, imgsz=imgsz, verbose=False)[0]
+        if res.boxes is None:
+            return []
+        rows = zip(res.boxes.xyxy.tolist(), res.boxes.conf.tolist(), res.boxes.cls.int().tolist())
+        return [(str(res.names.get(c, c)).lower().strip(), float(score), xyxy) for xyxy, score, c in rows]
+
+    def _live_boxes(self, frame_bgr: np.ndarray, conf: float) -> list[tuple[str, float, list[float]]]:
+        """Best box per class, with its confidence averaged over several views of the same frame."""
+        started = time.perf_counter()
+        views = FAST_VIEWS if self._use_fast_views else LIVE_VIEWS
+        corrected = correct_colors(frame_bgr)
+        total: dict[str, float] = {}
+        best: dict[str, tuple[float, list[float]]] = {}
+        for use_corrected, size in views:
+            seen: dict[str, tuple[float, list[float]]] = {}
+            for name, score, xyxy in self._boxes(corrected if use_corrected else frame_bgr, size, conf / 2):
+                if score > seen.get(name, (0.0, []))[0]:
+                    seen[name] = (score, xyxy)
+            for name, (score, xyxy) in seen.items():
+                total[name] = total.get(name, 0.0) + score
+                if score > best.get(name, (0.0, []))[0]:
+                    best[name] = (score, xyxy)
+        if views is LIVE_VIEWS:       # a laptop that is slow for 15 frames stays on the fast setting
+            self._live_times.append((time.perf_counter() - started) * 1000.0)
+            if len(self._live_times) == 15 and float(np.median(self._live_times)) > SLOW_FRAME_MS:
+                self._use_fast_views = True
+                print("[YOLO26] This computer is slow at detection: switching to one check per frame.")
+        return [(n, t / len(views), best[n][1]) for n, t in total.items() if t / len(views) >= conf]
 
     def detect_frame(
         self,
@@ -233,7 +283,10 @@ class StationeryDetector:
             if not self._ensure_model() or self._model is None:
                 return failed(self._load_error or "Model unavailable")
             try:
-                results = self._model.predict(source=frame_bgr, conf=use_conf, imgsz=self.imgsz, verbose=False)
+                if single_shot:
+                    found = self._boxes(frame_bgr, self.imgsz, use_conf)
+                else:
+                    found = self._live_boxes(frame_bgr, use_conf)
             except Exception as exc:
                 print(f"[YOLO26] Detection failed, reloading the model with PyTorch: {exc}")
                 self._openvino_ok = False
@@ -242,34 +295,24 @@ class StationeryDetector:
         finally:
             self._lock.release()
 
-        res = results[0]
-        names = res.names
         detections: list[dict[str, Any]] = []
-
-        if res.boxes is not None and len(res.boxes) > 0:
-            xyxy_list = res.boxes.xyxy.cpu().numpy().tolist()
-            conf_list = res.boxes.conf.cpu().numpy().tolist()
-            cls_list = res.boxes.cls.int().cpu().numpy().tolist()
-
-            for xyxy, score, cls_idx in zip(xyxy_list, conf_list, cls_list):
-                raw_label = str(names.get(cls_idx, cls_idx)).lower().strip()
-                tool = CLASS_TO_TOOL.get(raw_label)
-                if not tool:
-                    continue
-                x1, y1, x2, y2 = xyxy
-                detections.append(
-                    {
-                        "label": raw_label,
-                        "tool": tool,
-                        "confidence": round(float(score), 4),
-                        "box": [
-                            round(max(0.0, min(1.0, x1 / w)), 4),
-                            round(max(0.0, min(1.0, y1 / h)), 4),
-                            round(max(0.0, min(1.0, x2 / w)), 4),
-                            round(max(0.0, min(1.0, y2 / h)), 4),
-                        ],
-                    }
-                )
+        for raw_label, score, (x1, y1, x2, y2) in found:
+            tool = CLASS_TO_TOOL.get(raw_label)
+            if not tool:
+                continue
+            detections.append(
+                {
+                    "label": raw_label,
+                    "tool": tool,
+                    "confidence": round(score, 4),
+                    "box": [
+                        round(max(0.0, min(1.0, x1 / w)), 4),
+                        round(max(0.0, min(1.0, y1 / h)), 4),
+                        round(max(0.0, min(1.0, x2 / w)), 4),
+                        round(max(0.0, min(1.0, y2 / h)), 4),
+                    ],
+                }
+            )
 
         detections.sort(key=lambda d: d["confidence"], reverse=True)
         stabilizer = self._get_stabilizer(session_key)

@@ -300,9 +300,9 @@
   const FROZEN_AFTER_MS = 2500;
   const REPLY_LIMIT_MS = 2000;    // give up on a stuck check and send a newer frame
   const captureCanvas = document.createElement("canvas");
-  const CAPTURE_WIDTH = 416;      // the size the detector works at
+  const CAPTURE_WIDTH = 640;      // the largest size the detector works at
   captureCanvas.width = CAPTURE_WIDTH;
-  captureCanvas.height = 312;
+  captureCanvas.height = 360;
   const captureCtx = captureCanvas.getContext("2d");
 
   function clearBoxesOverlay() {
